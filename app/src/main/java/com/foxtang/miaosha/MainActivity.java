@@ -26,6 +26,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -51,7 +52,8 @@ public final class MainActivity extends Activity {
     private int hitCount;
     private TextView clock, status, serviceHint, preview, log;
     private EditText target, advance, stopTime;
-    private Button pauseControl;
+    private Button pauseControl, accessibilitySettings;
+    private LinearLayout accessibilityBanner;
     private ScrollView scroll;
     private ClockBadge floatingClock;
     private LinearLayout rows;
@@ -181,12 +183,18 @@ public final class MainActivity extends Activity {
     private void addAccessibilityStatus(LinearLayout shell) {
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(18), dp(5), dp(18), 0);
-        serviceHint = text("", 14, MUTED);
+        row.setPadding(dp(12), dp(3), dp(8), dp(3));
+        serviceHint = text("", 15, MUTED);
+        serviceHint.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        serviceHint.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         row.addView(serviceHint, new LinearLayout.LayoutParams(0, -2, 1));
-        row.addView(button("打开无障碍设置", false,
-                v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))));
-        shell.addView(row);
+        accessibilitySettings = button("打开无障碍设置", false,
+                v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        row.addView(accessibilitySettings);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.setMargins(dp(18), dp(7), dp(18), 0);
+        shell.addView(row, params);
+        accessibilityBanner = row;
     }
 
     private boolean isTapServiceEnabled() {
@@ -210,11 +218,14 @@ public final class MainActivity extends Activity {
         page.addView(clock);
         page.addView(text("设备本地时间", 13, MUTED));
 
+        LinearLayout saved = card(page);
+        heading(saved, "已保存的任务");
+        taskList = column();
+        saved.addView(taskList);
+
         LinearLayout panel = card(page);
         heading(panel, "任务面板");
         panel.addView(button("＋ 创建任务", true, v -> createTask()));
-        taskList = column();
-        panel.addView(taskList);
         taskEditor = column();
         panel.addView(taskEditor);
         taskModeLabel = text("", 17, INK);
@@ -313,12 +324,12 @@ public final class MainActivity extends Activity {
     private void addScreenOptions(LinearLayout page) {
         LinearLayout card = card(page);
         heading(card, "屏幕选点");
-        card.addView(button("打开悬浮选点工具", false, v -> {
+        card.addView(button("创建悬浮点", false, v -> {
             try {
                 service().showToolbar();
-                toast("切到目标 App，用侧栏 ＋ 选点或 ▶ 启动");
+                toast("切到目标 App，再点侧栏 ＋ 添加点位");
             } catch (RuntimeException e) {
-                toast(e.getMessage() == null ? "无法打开悬浮选点工具" : e.getMessage());
+                toast(e.getMessage() == null ? "无法创建悬浮点" : e.getMessage());
             }
         }));
         card.addView(button("隐藏悬浮工具和点位", false, v -> {
@@ -330,14 +341,21 @@ public final class MainActivity extends Activity {
     private void createTask() {
         if (screenPlanLocked()) return;
         new AlertDialog.Builder(this).setTitle("选择任务类型")
-                .setItems(new String[] {"手动运行", "定时开始"}, (dialog, mode) -> {
-                    taskMode = mode;
-                    taskName = "";
-                    store.selectTask("");
-                    target.setText(quickTime());
-                    stopTime.setText("");
-                    refreshTaskPanel();
-                }).setNegativeButton("取消", null).show();
+                .setItems(new String[] {"手动运行", "定时开始"}, (dialog, mode) -> beginNewTask(mode))
+                .setNegativeButton("取消", null).show();
+    }
+
+    private void beginNewTask(int mode) {
+        if (screenPlanLocked()) return;
+        taskMode = mode;
+        taskName = "";
+        store.selectTask("");
+        if (TapService.connected != null) TapService.connected.hideOverlays();
+        points = new ArrayList<>();
+        savePoints();
+        target.setText(quickTime());
+        stopTime.setText("");
+        refreshTaskPanel();
     }
 
     private void refreshTaskPanel() {
@@ -508,14 +526,24 @@ public final class MainActivity extends Activity {
         boolean paused = service != null && service.isPaused();
         pauseControl.setEnabled(active);
         pauseControl.setText(paused ? "继续" : "暂停");
-        if (serviceHint != null) {
-            String state = service != null ? "无障碍 · 已启用"
-                    : accessibilityEnabled ? "无障碍 · 正在连接" : "无障碍 · 未启用";
-            if (!android.text.TextUtils.equals(state, serviceHint.getText())) {
-                serviceHint.setText(state);
-                serviceHint.setTextColor(service != null ? 0xff176744 : MUTED);
-            }
-        }
+        if (serviceHint != null) updateAccessibilityStatus(service != null);
+    }
+
+    private void updateAccessibilityStatus(boolean connected) {
+        boolean warning = !connected && !accessibilityEnabled;
+        String state = connected ? "无障碍 · 已启用"
+                : warning ? "⚠ 无障碍未启用" : "无障碍 · 正在连接";
+        if (android.text.TextUtils.equals(state, serviceHint.getText())) return;
+
+        serviceHint.setText(state);
+        serviceHint.setTextColor(warning ? 0xffa22521 : connected ? 0xff176744 : MUTED);
+        GradientDrawable background = new GradientDrawable();
+        background.setCornerRadius(dp(12));
+        background.setColor(warning ? 0xffffe8e5 : connected ? 0xffe7f4ec : 0xffe8eef7);
+        if (warning) background.setStroke(dp(1), 0xffdf8e85);
+        accessibilityBanner.setBackground(background);
+        accessibilitySettings.setTextColor(warning ? WHITE : BLUE);
+        accessibilitySettings.setBackgroundTintList(ColorStateList.valueOf(warning ? 0xffa22521 : 0xffe6edff));
     }
 
     private void showLog() {
