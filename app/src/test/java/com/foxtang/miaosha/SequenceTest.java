@@ -23,19 +23,18 @@ public final class SequenceTest {
         check(TaskTime.nextBoundary(TaskTime.parse("2026-11-29 00:00:00"), 60)
                 == TaskTime.parse("2026-11-29 01:00:00"));
         TapTask manual = new TapTask(false, "", 100, "30");
-        check(manual.firstPress(midnight, true) == midnight + 150);
-        check(manual.firstPress(midnight, false) == midnight + 3000);
+        check(manual.firstPress(midnight) == midnight + 150);
         check(manual.stopAt(midnight) == midnight + 30_000);
         TapTask timed = new TapTask(true, "00:00:03", 100, "");
-        check(timed.firstPress(midnight, true) == midnight + 2900);
-        check(timed.firstPress(midnight + 60_000, true) == TaskTime.parse("2026-11-30 00:00:02.900"));
+        check(timed.firstPress(midnight) == midnight + 2900);
+        check(timed.firstPress(midnight + 60_000) == TaskTime.parse("2026-11-30 00:00:02.900"));
         check(TaskTime.normalizeTime("18:10").equals("18:10:00"));
         check(TaskTime.normalizeTime("9:05").equals("09:05:00"));
         check(TaskTime.fromStoredTime("2026-11-28 23:59:59.900").equals("23:59:59.900"));
         rejects(() -> TaskTime.normalizeTime("24:00"));
         rejects(() -> TaskTime.normalizeTime("18:60"));
         check(TaskTime.nextBoundary(TaskTime.parse("2026-11-28 23:59:40"), 1) == midnight);
-        rejects(() -> timed.firstPress(midnight + 2850, true));
+        rejects(() -> timed.firstPress(midnight + 2850));
         long earlyFirst = TapSequence.firstPress(midnight, 100);
         check(TaskTime.stopShortcut(earlyFirst, 10).equals("00:00:09.900"));
         check(TaskTime.stopShortcut(midnight, 30).equals("00:00:30"));

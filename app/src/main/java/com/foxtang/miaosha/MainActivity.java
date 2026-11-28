@@ -47,13 +47,14 @@ public final class MainActivity extends Activity {
     private int taskMode = -1;
     private String taskName = "";
     private LinearLayout taskList, taskEditor, timedSettings, stopShortcuts;
-    private TextView taskModeLabel, manualHelp, stopLabel;
+    private TextView taskModeLabel, stopLabel;
+    private LinearLayout screenOptions, pointPanel;
     private String draftTarget, draftAdvance, draftStop;
     private int testScroll, screenScroll;
     private int hitCount;
     private TextView clock, status, serviceHint, preview, log;
     private EditText target, advance, stopTime;
-    private Button pauseControl, accessibilitySettings;
+    private Button accessibilitySettings;
     private LinearLayout accessibilityBanner;
     private ScrollView scroll;
     private ClockBadge floatingClock;
@@ -95,13 +96,6 @@ public final class MainActivity extends Activity {
             taskName = state.getString("taskName", "");
             testScroll = state.getInt("testScroll");
             screenScroll = state.getInt("screenScroll");
-        } else if (!store.selectedTask().isEmpty()) {
-            taskName = store.selectedTask();
-            TapTask selected = store.loadTask(taskName);
-            taskMode = selected.timed ? 1 : 0;
-            if (!selected.target.isEmpty()) draftTarget = selected.target;
-            draftAdvance = String.valueOf(selected.advance);
-            draftStop = selected.stop;
         }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().setStatusBarColor(PAPER);
@@ -232,8 +226,6 @@ public final class MainActivity extends Activity {
         panel.addView(taskEditor);
         taskModeLabel = text("", 17, INK);
         taskEditor.addView(taskModeLabel);
-        manualHelp = text("从侧栏启动会立即执行。本页点「开始」预留 3 秒切换界面。", 13, MUTED);
-        taskEditor.addView(manualHelp);
         timedSettings = column();
         taskEditor.addView(timedSettings);
         timedSettings.addView(text("目标时间（时:分或时:分:秒）", 14, MUTED));
@@ -282,24 +274,18 @@ public final class MainActivity extends Activity {
         addEqual(stopShortcuts, button("1 分钟后", false, v -> setStopShortcut(60)));
         taskEditor.addView(stopShortcuts);
 
-        LinearLayout controls = new LinearLayout(this);
-        addEqual(controls, button("开始", true, v -> start()));
-        pauseControl = button("暂停", false, v -> pauseOrResume());
-        addEqual(controls, pauseControl);
-        addEqual(controls, button("停止", false, v -> cancel()));
-        taskEditor.addView(controls);
         taskEditor.addView(button("保存任务", false, v -> savePreset()));
+        taskEditor.addView(text("保存后，切到目标 App，用悬浮侧栏启动、暂停或停止。", 13, MUTED));
         status = text("", 15, INK);
         panel.addView(status);
-        refreshTaskPanel();
-
         addScreenOptions(page);
 
-        LinearLayout pointCard = card(page);
-        heading(pointCard, "点击点 · 按列表顺序执行");
-        pointCard.addView(text("次数填 0 时，该点持续点击，后续点位不会执行。", 13, MUTED));
+        pointPanel = card(page);
+        heading(pointPanel, "点击点 · 按列表顺序执行");
+        pointPanel.addView(text("次数填 0 时，该点持续点击，后续点位不会执行。", 13, MUTED));
         rows = column();
-        pointCard.addView(rows);
+        pointPanel.addView(rows);
+        refreshTaskPanel();
         refreshPoints();
         updateStatus();
     }
@@ -329,6 +315,7 @@ public final class MainActivity extends Activity {
 
     private void addScreenOptions(LinearLayout page) {
         LinearLayout card = card(page);
+        screenOptions = card;
         heading(card, "屏幕选点");
         card.addView(button("创建悬浮点", false, v -> {
             if (openPointTools()) toast("切到目标 App，再点侧栏 ＋ 添加点位");
@@ -385,9 +372,11 @@ public final class MainActivity extends Activity {
             row.addView(button("删除", false, v -> deleteTask(name)));
             taskList.addView(row);
         }
-        taskEditor.setVisibility(taskMode < 0 ? View.GONE : View.VISIBLE);
+        int editorVisibility = taskMode < 0 ? View.GONE : View.VISIBLE;
+        taskEditor.setVisibility(editorVisibility);
+        screenOptions.setVisibility(editorVisibility);
+        pointPanel.setVisibility(editorVisibility);
         timedSettings.setVisibility(taskMode == 1 ? View.VISIBLE : View.GONE);
-        manualHelp.setVisibility(taskMode == 0 ? View.VISIBLE : View.GONE);
         stopLabel.setText(taskMode == 1 ? "自动停止时间（快捷项从计划首击算起）" : "运行时长（秒，可留空）");
         stopShortcuts.setVisibility(taskMode == 1 ? View.VISIBLE : View.GONE);
         stopTime.setInputType(taskMode == 1
@@ -408,6 +397,9 @@ public final class MainActivity extends Activity {
                     if (name.equals(taskName)) {
                         taskName = "";
                         taskMode = -1;
+                        if (TapService.connected != null && !TapService.connected.isActive()) {
+                            TapService.connected.hideOverlays();
+                        }
                     }
                     refreshTaskPanel();
                 }).show();
@@ -478,8 +470,9 @@ public final class MainActivity extends Activity {
                         store.savePreset(name, current, task);
                         taskName = name;
                         refreshTaskPanel();
-                        toast("已保存 · " + name);
                         dialog.dismiss();
+                        toast("已保存 · " + name);
+                        if (TapService.connected != null) openPointTools();
                     };
                     if (!name.equals(taskName) && store.presetNames().contains(name)) {
                         new AlertDialog.Builder(this).setTitle("覆盖同名方案？")
@@ -511,29 +504,6 @@ public final class MainActivity extends Activity {
         showLog();
     }
 
-    private void start() {
-        try {
-            TapTask task = readTask();
-            points = store.load();
-            service().startTask(points, task, false);
-            refreshPoints();
-            if (task.timed) store.saveAdvance(task.advance);
-            updateStatus();
-        } catch (IllegalArgumentException | IllegalStateException e) {
-            toast(e.getMessage());
-        }
-    }
-
-    private void pauseOrResume() {
-        if (TapService.connected != null) TapService.connected.togglePause();
-        updateStatus();
-    }
-
-    private void cancel() {
-        if (TapService.connected != null) TapService.connected.cancel();
-        updateStatus();
-    }
-
     private TapService service() {
         if (TapService.connected == null) throw new IllegalStateException("请先开启「秒杀助手」无障碍服务");
         return TapService.connected;
@@ -542,10 +512,6 @@ public final class MainActivity extends Activity {
     private void updateStatus() {
         TapService service = TapService.connected;
         status.setText(service == null ? "无障碍服务未连接" : service.status());
-        boolean active = service != null && service.isActive();
-        boolean paused = service != null && service.isPaused();
-        pauseControl.setEnabled(active);
-        pauseControl.setText(paused ? "继续" : "暂停");
         if (serviceHint != null) updateAccessibilityStatus(service != null);
     }
 

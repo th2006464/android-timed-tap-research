@@ -93,22 +93,12 @@ public final class TapService extends AccessibilityService {
         return runner.isActive();
     }
 
-    boolean isPaused() {
-        return runner.isPaused();
-    }
-
     String status() {
         return status;
     }
 
-    void cancel() {
+    private void cancel() {
         runner.cancel();
-    }
-
-    void startTask(List<TapSequence.Point> points, TapTask task, boolean sidebar) {
-        long first = task.firstPress(System.currentTimeMillis(), sidebar);
-        long stop = task.stopAt(first);
-        arm(points, first, stop, task.timed);
     }
 
     private void startSavedTask() {
@@ -118,7 +108,9 @@ public final class TapService extends AccessibilityService {
             return;
         }
         try {
-            startTask(store.load(), store.loadTask(name), true);
+            TapTask task = store.loadTask(name);
+            long first = task.firstPress(System.currentTimeMillis());
+            arm(store.load(), first, task.stopAt(first), task.timed);
         } catch (IllegalArgumentException | IllegalStateException error) {
             Toast.makeText(this, error.getMessage(), Toast.LENGTH_SHORT).show();
         }
@@ -269,7 +261,7 @@ public final class TapService extends AccessibilityService {
         refreshDragHandles();
     }
 
-    void togglePause() {
+    private void togglePause() {
         if (!isActive()) return;
         if (runner.isPaused()) {
             runner.resume();
@@ -334,7 +326,7 @@ public final class TapService extends AccessibilityService {
                     startY = event.getRawY();
                     x = toolbarParams.x;
                     y = toolbarParams.y;
-                    if (isActive() && !isPaused()) togglePause();
+                    if (isActive() && !runner.isPaused()) togglePause();
                 } else if (event.getActionMasked() == MotionEvent.ACTION_MOVE) {
                     int rows = isActive() ? 3 : 5;
                     Point dock = clampDock(x + Math.round(event.getRawX() - startX),

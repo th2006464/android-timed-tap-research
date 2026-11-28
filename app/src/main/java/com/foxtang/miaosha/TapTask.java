@@ -12,10 +12,10 @@ final class TapTask {
         this.stop = stop;
     }
 
-    long firstPress(long now, boolean fromSidebar) {
-        if (!timed) return now + (fromSidebar ? 150 : 3000);
+    long firstPress(long now) {
+        if (!timed) return now + 150;
         long first = plannedFirst(now);
-        if (first - now < (fromSidebar ? 150 : 1000)) {
+        if (first - now < 150) {
             throw new IllegalArgumentException("计划首击时间太近或已过，请更新目标时间");
         }
         return first;

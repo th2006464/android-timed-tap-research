@@ -64,10 +64,13 @@ final class PointStore {
     void savePreset(String name, List<TapSequence.Point> points, TapTask task) {
         JSONArray settings = new JSONArray().put(task.timed).put(task.target)
                 .put(task.advance);
-        prefs.edit().putString(PRESET_PREFIX + name, encodePoints(points))
+        SharedPreferences.Editor edit = prefs.edit()
+                .putString(PRESET_PREFIX + name, encodePoints(points))
                 .putString(STOP_PREFIX + name, task.stop)
                 .putString(TASK_PREFIX + name, settings.toString())
-                .putString("selectedTask", name).apply();
+                .putString("selectedTask", name);
+        if (task.timed) edit.putInt("advance", task.advance);
+        edit.apply();
     }
 
     TapTask loadTask(String name) {
@@ -113,9 +116,5 @@ final class PointStore {
 
     int advance() {
         return prefs.getInt("advance", 100);
-    }
-
-    void saveAdvance(int advance) {
-        prefs.edit().putInt("advance", advance).apply();
     }
 }
