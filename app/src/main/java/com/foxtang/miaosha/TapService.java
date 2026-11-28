@@ -216,8 +216,8 @@ public final class TapService extends AccessibilityService {
         }
     }
 
-    private static final int BAR_WIDTH = 66;
-    private static final int BUTTON_HEIGHT = 44;
+    private static final int BAR_WIDTH = 44;
+    private static final int BUTTON_HEIGHT = 40;
 
     void showToolbar() {
         showMarkers();
@@ -225,17 +225,17 @@ public final class TapService extends AccessibilityService {
         if (toolbar != null) return;
         LinearLayout bar = verticalBar();
         editingControls = verticalBar();
-        editingControls.addView(iconButton("▶", "启动已选任务", v -> startSavedTask()));
-        editingControls.addView(iconButton("＋", "加点", v -> showPicker()));
-        editingControls.addView(iconButton("−", "撤销选点", v -> deleteLastPoint()));
-        editingControls.addView(iconButton("×", "隐藏悬浮工具", v -> hideOverlays()));
+        editingControls.addView(iconButton("▶", "启动已选任务", v -> startSavedTask(), false));
+        editingControls.addView(iconButton("＋", "加点", v -> showPicker(), false));
+        editingControls.addView(iconButton("−", "撤销选点", v -> deleteLastPoint(), false));
+        editingControls.addView(iconButton("×", "隐藏悬浮工具", v -> hideOverlays(), false));
         bar.addView(dragHandle());
         bar.addView(editingControls);
 
         runningControls = verticalBar();
-        pauseButton = sideButton("暂停", v -> togglePause(), true);
+        pauseButton = iconButton("Ⅱ", "暂停", v -> togglePause(), true);
         runningControls.addView(pauseButton);
-        runningControls.addView(sideButton("停止", v -> cancel(), true));
+        runningControls.addView(iconButton("■", "停止", v -> cancel(), true));
         bar.addView(runningControls);
 
         Point size = displaySize();
@@ -256,7 +256,9 @@ public final class TapService extends AccessibilityService {
         if (toolbar == null) return;
         editingControls.setVisibility(isActive() ? View.GONE : View.VISIBLE);
         runningControls.setVisibility(isActive() ? View.VISIBLE : View.GONE);
-        pauseButton.setText(runner.isPaused() ? "继续" : "暂停");
+        boolean paused = runner.isPaused();
+        pauseButton.setText(paused ? "▶" : "Ⅱ");
+        pauseButton.setContentDescription(paused ? "继续" : "暂停");
         if (isActive()) {
             toolbarParams.flags |= WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
             windows.updateViewLayout(toolbar, toolbarParams);
@@ -288,7 +290,7 @@ public final class TapService extends AccessibilityService {
         return view;
     }
 
-    private Button sideButton(String text, View.OnClickListener listener, boolean onTouchDown) {
+    private Button sideButton(String text, View.OnClickListener listener) {
         Button button = new Button(this);
         button.setText(text);
         button.setTextColor(0xffffffff);
@@ -303,6 +305,14 @@ public final class TapService extends AccessibilityService {
         button.setBackground(background);
         button.setLayoutParams(new LinearLayout.LayoutParams(dp(BAR_WIDTH), dp(BUTTON_HEIGHT)));
         button.setOnClickListener(listener);
+        return button;
+    }
+
+    private Button iconButton(String symbol, String description, View.OnClickListener action,
+                              boolean onTouchDown) {
+        Button button = sideButton(symbol, action);
+        button.setTextSize(20);
+        button.setContentDescription(description);
         if (onTouchDown) {
             button.setOnTouchListener((v, event) -> {
                 if (event.getActionMasked() == MotionEvent.ACTION_DOWN) v.performClick();
@@ -312,15 +322,8 @@ public final class TapService extends AccessibilityService {
         return button;
     }
 
-    private Button iconButton(String symbol, String description, View.OnClickListener action) {
-        Button button = sideButton(symbol, action, false);
-        button.setTextSize(24);
-        button.setContentDescription(description);
-        return button;
-    }
-
     private Button dragHandle() {
-        Button handle = iconButton("⠿", "拖动侧栏", null);
+        Button handle = iconButton("⠿", "拖动侧栏", null, false);
         handle.setOnTouchListener(new View.OnTouchListener() {
             private float startX, startY;
             private int x, y;
@@ -400,11 +403,11 @@ public final class TapService extends AccessibilityService {
         FrameLayout overlay = new FrameLayout(this);
         LinearLayout controls = new LinearLayout(this);
         controls.setBackgroundColor(0xff18283a);
-        Button undo = sideButton("撤销选点", v -> deleteLastPoint(), false);
+        Button undo = sideButton("撤销选点", v -> deleteLastPoint());
         Button done = sideButton("完成选点", v -> {
             hidePicker();
             refreshMarkers();
-        }, false);
+        });
         undo.setTextSize(17);
         done.setTextSize(17);
         undo.setBackgroundColor(0xff31455d);
