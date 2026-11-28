@@ -15,6 +15,7 @@ import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.inputmethod.EditorInfo;
 import android.view.View;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityManager;
@@ -234,9 +235,9 @@ public final class MainActivity extends Activity {
         taskEditor.addView(manualHelp);
         timedSettings = column();
         taskEditor.addView(timedSettings);
-        timedSettings.addView(text("目标时间（年-月-日 时:分:秒）", 14, MUTED));
+        timedSettings.addView(text("目标时间（时:分或时:分:秒）", 14, MUTED));
         target = input(false, draftTarget);
-        target.setSingleLine(true);
+        setupTimeInput(target, false);
         timedSettings.addView(target);
         LinearLayout leadRow = new LinearLayout(this);
         leadRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -250,11 +251,11 @@ public final class MainActivity extends Activity {
         LinearLayout adjust = new LinearLayout(this);
         addEqual(adjust, button("−100 ms", false, v -> adjustAdvance(-100)));
         addEqual(adjust, button("+100 ms", false, v -> adjustAdvance(100)));
-        addEqual(adjust, button("5 秒后", false, v -> target.setText(quickTime())));
         timedSettings.addView(adjust);
         LinearLayout boundaries = new LinearLayout(this);
-        addEqual(boundaries, button("下一个整点", false, v -> selectBoundary(60)));
-        addEqual(boundaries, button("下一个半小时刻度", false, v -> selectBoundary(30)));
+        addEqual(boundaries, button("下一分钟", false, v -> selectBoundary(1)));
+        addEqual(boundaries, button("下半小时", false, v -> selectBoundary(30)));
+        addEqual(boundaries, button("下一小时", false, v -> selectBoundary(60)));
         timedSettings.addView(boundaries);
         preview = text("", 14, MUTED);
         timedSettings.addView(preview);
@@ -272,8 +273,7 @@ public final class MainActivity extends Activity {
         stopLabel = text("", 14, MUTED);
         taskEditor.addView(stopLabel);
         stopTime = input(false, draftStop);
-        stopTime.setSingleLine(true);
-        stopTime.setHint("年-月-日 时:分:秒");
+        setupTimeInput(stopTime, true);
         taskEditor.addView(stopTime);
         stopShortcuts = new LinearLayout(this);
         addEqual(stopShortcuts, button("10 秒后", false, v -> setStopShortcut(10)));
@@ -387,7 +387,7 @@ public final class MainActivity extends Activity {
         stopTime.setInputType(taskMode == 1
                 ? InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
                 : InputType.TYPE_CLASS_NUMBER);
-        stopTime.setHint(taskMode == 1 ? "年-月-日 时:分:秒" : "留空时按点位次数执行");
+        stopTime.setHint(taskMode == 1 ? "时:分或时:分:秒，可留空" : "留空时按点位次数执行");
         stopTime.setSingleLine(true);
         taskModeLabel.setText((taskName.isEmpty() ? "新任务" : taskName)
                 + (taskMode == 1 ? " · 定时开始" : " · 手动运行"));
@@ -424,10 +424,17 @@ public final class MainActivity extends Activity {
     private TapTask readTask() {
         boolean timed = taskMode == 1;
         int lead = timed ? number(advance) : store.advance();
-        String targetText = timed ? value(target) : "";
+        String targetText = timed ? TaskTime.normalizeTime(value(target)) : "";
         String stop = value(stopTime);
+        if (timed) {
+            target.setText(targetText);
+            if (!stop.isEmpty()) {
+                stop = TaskTime.normalizeTime(stop);
+                stopTime.setText(stop);
+            }
+        }
         TapTask task = new TapTask(timed, targetText, lead, stop);
-        long first = timed ? TapSequence.firstPress(TaskTime.parse(targetText), lead) : 0;
+        long first = timed ? task.plannedFirst(System.currentTimeMillis()) : 0;
         task.stopAt(first);
         return task;
     }
@@ -562,14 +569,15 @@ public final class MainActivity extends Activity {
     private void updatePreview() {
         try {
             long first = plannedFirst();
-            preview.setText("计划首击  " + TaskTime.format(first, "MM-dd HH:mm:ss.SSS"));
+            preview.setText("计划首击  " + TaskTime.plannedClock(first, System.currentTimeMillis()));
         } catch (IllegalArgumentException e) {
             preview.setText("请填写有效时间和提前量");
         }
     }
 
     private long plannedFirst() {
-        return TapSequence.firstPress(TaskTime.parse(value(target)), number(advance));
+        return TapSequence.firstPress(TaskTime.occurrence(value(target), System.currentTimeMillis()),
+                number(advance));
     }
 
     private void setStopShortcut(int seconds) {
@@ -592,12 +600,35 @@ public final class MainActivity extends Activity {
 
     private void selectBoundary(int minutes) {
         long next = TaskTime.nextBoundary(System.currentTimeMillis(), minutes);
-        target.setText(TaskTime.format(next, "yyyy-MM-dd HH:mm:ss"));
+        target.setText(TaskTime.format(next, "HH:mm:ss"));
     }
 
     private String quickTime() {
-        long futureSecond = ((System.currentTimeMillis() + 5999) / 1000) * 1000;
-        return TaskTime.format(futureSecond, "yyyy-MM-dd HH:mm:ss");
+        return TaskTime.format(TaskTime.nextBoundary(System.currentTimeMillis(), 1), "HH:mm:ss");
+    }
+
+    private void setupTimeInput(EditText field, boolean stopField) {
+        field.setSingleLine(true);
+        field.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        field.setOnFocusChangeListener((view, focused) -> {
+            if (!focused) completeTime(field, stopField);
+        });
+        field.setOnEditorActionListener((view, action, event) -> {
+            if (action == EditorInfo.IME_ACTION_DONE) completeTime(field, stopField);
+            return false;
+        });
+    }
+
+    private void completeTime(EditText field, boolean stopField) {
+        if (stopField && taskMode != 1) return;
+        String current = value(field);
+        if (current.isEmpty()) return;
+        try {
+            String completed = TaskTime.normalizeTime(current);
+            if (!completed.equals(current)) field.setText(completed);
+        } catch (IllegalArgumentException unfinishedInput) {
+            // Leave invalid or unfinished text available for correction.
+        }
     }
 
     private void refreshPoints() {

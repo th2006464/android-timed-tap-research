@@ -75,8 +75,10 @@ final class PointStore {
         try {
             JSONArray config = new JSONArray(prefs.getString(TASK_PREFIX + name, "[]"));
             boolean timed = config.getBoolean(0);
-            return new TapTask(timed, config.getString(1), config.getInt(2),
-                    timed || stop.matches("[0-9]+") ? stop : "");
+            String target = config.getString(1);
+            return new TapTask(timed, timed ? TaskTime.fromStoredTime(target) : target,
+                    config.getInt(2), timed ? TaskTime.fromStoredTime(stop)
+                            : stop.matches("[0-9]+") ? stop : "");
         } catch (JSONException ignored) {
             return new TapTask(false, "", advance(), "");
         }

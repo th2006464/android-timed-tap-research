@@ -143,7 +143,7 @@ public final class TapService extends AccessibilityService {
         });
         if (!isActive()) return;
         status = "已安排 · 首击 "
-                + TaskTime.format(firstWallTime, "MM-dd HH:mm:ss.SSS");
+                + TaskTime.plannedClock(firstWallTime, System.currentTimeMillis());
         updateToolbar();
         moveToolbar(dock);
     }
