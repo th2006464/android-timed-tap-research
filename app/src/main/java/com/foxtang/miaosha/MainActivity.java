@@ -18,6 +18,7 @@ import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -33,27 +34,28 @@ public final class MainActivity extends Activity {
     private static final int BLUE = 0xff254fc2;
     private static final int WHITE = 0xffffffff;
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private final TapRunner simulator = new TapRunner();
     private final TapGrid.Hits hits = new TapGrid.Hits();
     private final ArrayDeque<String> events = new ArrayDeque<>();
     private List<TapSequence.Point> points;
     private PointStore store;
-    private boolean simulation = true;
-    private boolean recording = true;
+    private boolean testing;
     private boolean repeatEnabled;
-    private String simulationStatus = "等待任务";
+    private String draftTarget, draftAdvance;
+    private int testScroll, screenScroll;
     private int hitCount;
-    private TextView clock, status, serviceHint, preview, log, gridHint;
+    private TextView clock, status, serviceHint, preview, log;
     private EditText target, advance;
-    private Button gridMode, pauseControl;
+    private Button pauseControl;
+    private ScrollView scroll;
+    private ClockBadge floatingClock;
     private CheckBox repeatControl;
     private LinearLayout rows;
     private TapGrid grid;
 
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener screenPointChanges =
             (prefs, key) -> {
-                if (!simulation && PointStore.SCREEN_POINTS.equals(key)) {
-                    points = store.load(false);
+                if (!testing && PointStore.SCREEN_POINTS.equals(key)) {
+                    points = store.load();
                     refreshPoints();
                 }
             };
@@ -61,8 +63,12 @@ public final class MainActivity extends Activity {
     private final Runnable update = new Runnable() {
         @Override public void run() {
             long now = System.currentTimeMillis();
-            clock.setText(TaskTime.format(now, "HH:mm:ss") + "." + (now / 100 % 10));
-            updateStatus();
+            if (!testing) {
+                clock.setText(TaskTime.clockText(now));
+                floatingClock.update(now);
+                updateFloatingClock();
+                updateStatus();
+            }
             ui.postDelayed(this, 100 - now % 100);
         }
     };
@@ -70,34 +76,40 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         store = new PointStore(this);
+        draftTarget = state == null ? quickTime() : state.getString("target", quickTime());
+        draftAdvance = state == null ? String.valueOf(store.advance())
+                : state.getString("advance", String.valueOf(store.advance()));
         if (state != null) {
-            simulation = state.getBoolean("simulation", true);
-            recording = state.getBoolean("recording", true);
+            testing = state.getBoolean("testing");
             repeatEnabled = state.getBoolean("repeat");
+            testScroll = state.getInt("testScroll");
+            screenScroll = state.getInt("screenScroll");
         }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().setStatusBarColor(PAPER);
         getWindow().setNavigationBarColor(PAPER);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
                 | (android.os.Build.VERSION.SDK_INT >= 26 ? View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0));
-        build(state == null ? null : state.getString("target"),
-                state == null ? null : state.getString("advance"));
+        build();
     }
 
     @Override protected void onSaveInstanceState(Bundle state) {
-        state.putBoolean("simulation", simulation);
-        state.putBoolean("recording", recording);
+        rememberPage();
+        state.putBoolean("testing", testing);
         state.putBoolean("repeat", repeatEnabled);
-        state.putString("target", value(target));
-        state.putString("advance", value(advance));
+        state.putString("target", draftTarget);
+        state.putString("advance", draftAdvance);
+        state.putInt("testScroll", testScroll);
+        state.putInt("screenScroll", screenScroll);
         super.onSaveInstanceState(state);
     }
 
     @Override protected void onResume() {
         super.onResume();
+        TapService.setAppForeground(true);
         store.watchScreenPoints(screenPointChanges);
-        if (!simulation) {
-            points = store.load(false);
+        if (!testing) {
+            points = store.load();
             refreshPoints();
         }
         update.run();
@@ -105,52 +117,70 @@ public final class MainActivity extends Activity {
 
     @Override protected void onPause() {
         ui.removeCallbacks(update);
+        TapService.setAppForeground(false);
         store.unwatchScreenPoints(screenPointChanges);
         super.onPause();
     }
 
-    @Override protected void onStop() {
-        simulator.cancel();
-        super.onStop();
-    }
-
-    private void build(String targetText, String advanceText) {
-        points = store.load(simulation);
+    private void build() {
         grid = null;
         log = null;
         serviceHint = null;
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        scroll.setBackgroundColor(PAPER);
-        LinearLayout page = column();
-        page.setPadding(dp(18), dp(18), dp(18), dp(24));
-        scroll.addView(page);
-        setContentView(scroll);
+        LinearLayout shell = column();
+        shell.setBackgroundColor(PAPER);
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setPadding(dp(18), dp(6), dp(18), 0);
+        addEqual(tabs, button("屏幕点击", !testing, v -> switchTo(false)));
+        addEqual(tabs, button("测试网格", testing, v -> switchTo(true)));
+        shell.addView(tabs);
 
+        FrameLayout content = new FrameLayout(this);
+        shell.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
+        scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        content.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+        LinearLayout page = column();
+        page.setPadding(dp(18), dp(8), dp(18), dp(20));
+        scroll.addView(page);
+        setContentView(shell);
+
+        if (testing) {
+            addGrid(page);
+        } else {
+            buildScreenPage(page);
+            floatingClock = new ClockBadge(this);
+            FrameLayout.LayoutParams chip = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.RIGHT);
+            chip.setMargins(0, dp(6), dp(12), 0);
+            floatingClock.setVisibility(View.GONE);
+            content.addView(floatingClock, chip);
+            scroll.setOnScrollChangeListener((v, x, y, oldX, oldY) -> updateFloatingClock());
+        }
+        ScrollView current = scroll;
+        int offset = testing ? testScroll : screenScroll;
+        if (offset > 0) current.post(() -> current.scrollTo(0, offset));
+    }
+
+    private void buildScreenPage(LinearLayout page) {
+        points = store.load();
         TextView title = text("秒杀助手", 30, INK);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         page.addView(title);
-        clock = text("", 39, INK);
+        clock = text(TaskTime.clockText(System.currentTimeMillis()), 39, INK);
         clock.setTypeface(Typeface.MONOSPACE);
         page.addView(clock);
         page.addView(text("设备本地时间", 13, MUTED));
 
-        LinearLayout tabs = new LinearLayout(this);
-        addEqual(tabs, button("网格模拟", simulation, v -> switchTo(true)));
-        addEqual(tabs, button("屏幕点击", !simulation, v -> switchTo(false)));
-        page.addView(tabs);
-
         LinearLayout settings = card(page);
         heading(settings, "触发时间");
         settings.addView(text("目标时间（年-月-日 时:分:秒）", 14, MUTED));
-        target = input(false, targetText == null ? quickTime() : targetText);
+        target = input(false, draftTarget);
         target.setSingleLine(true);
         settings.addView(target);
         LinearLayout leadRow = new LinearLayout(this);
         leadRow.setGravity(Gravity.CENTER_VERTICAL);
         leadRow.addView(text("提前量（ms，步进 100）", 14, MUTED),
                 new LinearLayout.LayoutParams(0, -2, 1));
-        advance = input(true, advanceText == null ? String.valueOf(store.advance()) : advanceText);
+        advance = input(true, draftAdvance);
         advance.setContentDescription("提前量，单位毫秒");
         leadRow.addView(advance, new LinearLayout.LayoutParams(dp(100), -2));
         settings.addView(leadRow);
@@ -184,7 +214,7 @@ public final class MainActivity extends Activity {
         settings.addView(repeatControl);
 
         LinearLayout controls = new LinearLayout(this);
-        addEqual(controls, button(simulation ? "开始模拟" : "安排真实点击", true, v -> start()));
+        addEqual(controls, button("安排真实点击", true, v -> start()));
         pauseControl = button("暂停", false, v -> pauseOrResume());
         addEqual(controls, pauseControl);
         addEqual(controls, button("停止", false, v -> cancel()));
@@ -192,8 +222,7 @@ public final class MainActivity extends Activity {
         status = text("", 15, INK);
         settings.addView(status);
 
-        if (!simulation) addScreenOptions(page);
-        if (simulation) addGrid(page);
+        addScreenOptions(page);
 
         LinearLayout pointCard = card(page);
         heading(pointCard, "点击点 · 按列表顺序执行");
@@ -201,22 +230,29 @@ public final class MainActivity extends Activity {
         rows = column();
         pointCard.addView(rows);
         refreshPoints();
-        if (simulation) {
-            LinearLayout logCard = card(page);
-            heading(logCard, "最近 10 次网格命中");
-            log = text("", 13, MUTED);
-            logCard.addView(log);
-            showLog();
-        }
         updateStatus();
     }
 
     private void switchTo(boolean next) {
-        if (simulation == next) return;
-        simulator.cancel();
-        String timeText = value(target), lead = value(advance);
-        simulation = next;
-        build(timeText, lead);
+        if (testing == next) return;
+        rememberPage();
+        testing = next;
+        build();
+    }
+
+    private void rememberPage() {
+        if (testing) {
+            testScroll = scroll.getScrollY();
+        } else {
+            screenScroll = scroll.getScrollY();
+            draftTarget = value(target);
+            draftAdvance = value(advance);
+        }
+    }
+
+    private void updateFloatingClock() {
+        boolean visible = scroll.getScrollY() >= clock.getBottom() && clock.getHeight() > 0;
+        floatingClock.setVisibility(visible ? View.VISIBLE : View.GONE);
     }
 
     private void addScreenOptions(LinearLayout page) {
@@ -245,7 +281,7 @@ public final class MainActivity extends Activity {
     }
 
     private void savePreset() {
-        List<TapSequence.Point> current = store.load(false);
+        List<TapSequence.Point> current = store.load();
         if (current.isEmpty()) {
             toast("请先添加点击点");
             return;
@@ -297,74 +333,34 @@ public final class MainActivity extends Activity {
     }
 
     private void addGrid(LinearLayout page) {
-        LinearLayout card = card(page);
-        heading(card, "50 × 100 测试网格");
-        gridHint = text("", 13, MUTED);
-        card.addView(gridHint);
-        LinearLayout bar = new LinearLayout(this);
-        gridMode = button("", false, v -> {
-            recording = !recording;
-            updateGridMode();
-        });
-        addEqual(bar, gridMode);
-        addEqual(bar, button("清除命中", false, v -> {
-            if (!simulator.isActive()) clearHits();
-        }));
-        card.addView(bar);
-        grid = new TapGrid(this, points, hits, this::onGridTap);
-        card.addView(grid, new LinearLayout.LayoutParams(-1, dp(400)));
-        updateGridMode();
-    }
-
-    private void updateGridMode() {
-        gridMode.setText(recording ? "切换到接收触摸" : "切换到添加点");
-        gridHint.setText(recording ? "添加点模式 · 轻触网格添加位置" : "接收模式 · 记录真实触摸的格子");
+        grid = new TapGrid(this, hits, this::onGridTap);
+        int viewport = getResources().getConfiguration().screenHeightDp;
+        page.addView(grid, new LinearLayout.LayoutParams(-1, dp(Math.max(220, Math.min(440, viewport - 235)))));
+        LinearLayout logCard = card(page);
+        log = text("", 14, MUTED);
+        logCard.addView(log);
+        showLog();
     }
 
     private void onGridTap(int col, int row, long uptime) {
-        if (simulator.isActive()) return;
-        if (!recording) {
-            long wall = System.currentTimeMillis() - (SystemClock.uptimeMillis() - uptime);
-            hit(col, row, wall, "触摸抬起");
-        } else if (points.size() >= TapSequence.MAX_POINTS) {
-            toast("已达到 30 个点击点上限");
-        } else {
-            points.add(new TapSequence.Point(col, row, 0, 0, PointStore.DEFAULT_INTERVAL, 1));
-            savePoints();
-        }
+        long wall = System.currentTimeMillis() - (SystemClock.uptimeMillis() - uptime);
+        grid.hit(col, row);
+        hitCount++;
+        if (events.size() == 10) events.removeLast();
+        events.addFirst(hitCount + "  ·  " + TaskTime.format(wall, "HH:mm:ss.SSS"));
+        showLog();
     }
 
     private void start() {
         try {
             int lead = number(advance);
             long first = TapSequence.firstPress(TaskTime.parse(value(target)), lead);
-            if (first <= System.currentTimeMillis()) {
-                throw new IllegalArgumentException("首击时间已过，请重新设置时间");
+            if (first - System.currentTimeMillis() < 1000) {
+                throw new IllegalArgumentException("首击前请至少预留 1 秒，用于切换到目标界面");
             }
-            if (simulation) {
-                if (simulator.isActive()) throw new IllegalStateException("请先取消当前模拟");
-                List<TapSequence.Step> plan = TapSequence.plan(points);
-                simulator.start(plan, first, repeatEnabled, (step, due, callback) -> {
-                    long wall = System.currentTimeMillis();
-                    long deviation = SystemClock.uptimeMillis() - due;
-                    hit(step.point.x, step.point.y, wall, String.format(java.util.Locale.US,
-                            "点 %d · %+d ms", step.pointIndex + 1, deviation));
-                    callback.done(null);
-                }, failure -> {
-                    simulationStatus = failure == null ? "已完成 · " + plan.size() + " 次命中" : failure;
-                    updateStatus();
-                });
-                clearHits();
-                simulationStatus = (repeatEnabled ? "循环 · " : "") + "已安排 · 首击 "
-                        + TaskTime.format(first, "MM-dd HH:mm:ss.SSS");
-            } else {
-                if (first - System.currentTimeMillis() < 1000) {
-                    throw new IllegalArgumentException("请至少预留 1 秒，用于切换到目标界面");
-                }
-                points = store.load(false);
-                service().arm(points, first, repeatEnabled);
-                refreshPoints();
-            }
+            points = store.load();
+            service().arm(points, first, repeatEnabled);
+            refreshPoints();
             store.saveAdvance(lead);
             updateStatus();
         } catch (IllegalArgumentException | IllegalStateException e) {
@@ -373,23 +369,12 @@ public final class MainActivity extends Activity {
     }
 
     private void pauseOrResume() {
-        if (simulation && simulator.isActive()) {
-            if (simulator.isPaused()) {
-                simulator.resume();
-                simulationStatus = "已继续";
-            } else {
-                simulator.pause();
-                simulationStatus = "已暂停";
-            }
-        } else if (!simulation && TapService.connected != null) {
-            TapService.connected.togglePause();
-        }
+        if (TapService.connected != null) TapService.connected.togglePause();
         updateStatus();
     }
 
     private void cancel() {
-        if (simulation) simulator.cancel();
-        else if (TapService.connected != null) TapService.connected.cancel();
+        if (TapService.connected != null) TapService.connected.cancel();
         updateStatus();
     }
 
@@ -400,30 +385,14 @@ public final class MainActivity extends Activity {
 
     private void updateStatus() {
         TapService service = TapService.connected;
-        status.setText(simulation ? simulationStatus : service == null ? "无障碍服务未连接" : service.status());
-        boolean active = simulation ? simulator.isActive() : service != null && service.isActive();
-        boolean paused = simulation ? simulator.isPaused() : service != null && service.isPaused();
+        status.setText(service == null ? "无障碍服务未连接" : service.status());
+        boolean active = service != null && service.isActive();
+        boolean paused = service != null && service.isPaused();
         pauseControl.setEnabled(active);
         pauseControl.setText(paused ? "继续" : "暂停");
         repeatControl.setEnabled(!active);
         if (serviceHint != null) serviceHint.setText(service == null
                 ? "需要启用「秒杀助手」无障碍服务" : "无障碍服务已连接");
-    }
-
-    private void clearHits() {
-        events.clear();
-        hitCount = 0;
-        grid.clearHits();
-        showLog();
-    }
-
-    private void hit(int col, int row, long wall, String details) {
-        grid.hit(col, row);
-        hitCount++;
-        if (events.size() == 10) events.removeLast();
-        events.addFirst(TaskTime.format(wall, "HH:mm:ss.SSS") + "  ·  列 " + (col + 1) + " 行 "
-                + (row + 1) + "  ·  " + details);
-        showLog();
     }
 
     private void showLog() {
@@ -463,16 +432,15 @@ public final class MainActivity extends Activity {
     }
 
     private void refreshPoints() {
-        if (grid != null) grid.setPoints(points);
         rows.removeAllViews();
         if (points.isEmpty()) {
-            rows.addView(text(simulation ? "轻触网格添加第一个点" : "使用悬浮工具添加第一个点", 14, MUTED));
+            rows.addView(text("使用悬浮工具添加第一个点", 14, MUTED));
             return;
         }
         for (int i = 0; i < points.size(); i++) {
             final int index = i;
             TapSequence.Point p = points.get(i);
-            String position = simulation ? "列 " + (p.x + 1) + " / 行 " + (p.y + 1) : p.x + ", " + p.y + " px";
+            String position = p.x + ", " + p.y + " px";
             rows.addView(text((i + 1) + ".  " + position + "  ·  " + p.count + " 次  ·  " + p.interval + " ms",
                     15, INK));
             LinearLayout actions = new LinearLayout(this);
@@ -494,14 +462,14 @@ public final class MainActivity extends Activity {
     }
 
     private void savePoints() {
-        store.save(simulation, points);
-        if (!simulation && TapService.connected != null) TapService.connected.refreshMarkers();
+        store.save(points);
+        if (TapService.connected != null) TapService.connected.refreshMarkers();
         refreshPoints();
     }
 
     private boolean screenPlanLocked() {
         TapService service = TapService.connected;
-        if (simulation || service == null || !service.isActive()) return false;
+        if (service == null || !service.isActive()) return false;
         toast("请先取消当前屏幕点击任务");
         return true;
     }

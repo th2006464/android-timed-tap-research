@@ -18,8 +18,8 @@ final class PointStore {
         prefs = context.getSharedPreferences("presets", Context.MODE_PRIVATE);
     }
 
-    List<TapSequence.Point> load(boolean simulation) {
-        return loadPoints(key(simulation));
+    List<TapSequence.Point> load() {
+        return loadPoints(SCREEN_POINTS);
     }
 
     private List<TapSequence.Point> loadPoints(String key) {
@@ -37,8 +37,8 @@ final class PointStore {
         return points;
     }
 
-    void save(boolean simulation, List<TapSequence.Point> points) {
-        savePoints(key(simulation), points);
+    void save(List<TapSequence.Point> points) {
+        savePoints(SCREEN_POINTS, points);
     }
 
     private void savePoints(String key, List<TapSequence.Point> points) {
@@ -81,9 +81,5 @@ final class PointStore {
 
     void saveAdvance(int advance) {
         prefs.edit().putInt("advance", advance).apply();
-    }
-
-    private String key(boolean simulation) {
-        return simulation ? "grid" : SCREEN_POINTS;
     }
 }

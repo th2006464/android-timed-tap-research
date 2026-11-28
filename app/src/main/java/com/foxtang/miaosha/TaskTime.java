@@ -34,6 +34,10 @@ final class TaskTime {
         return time.getTimeInMillis();
     }
 
+    static String clockText(long time) {
+        return format(time, "HH:mm:ss") + "." + ((time % 1000 + 1000) % 1000 / 100);
+    }
+
     static String format(long time, String pattern) {
         return new SimpleDateFormat(pattern, Locale.US).format(new Date(time));
     }

@@ -13,6 +13,8 @@ import android.graphics.Point;
 import android.graphics.Rect;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.PowerManager;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -28,6 +30,7 @@ import java.util.List;
 
 public final class TapService extends AccessibilityService {
     static TapService connected;
+    private static boolean appForeground;
     private final TapRunner runner = new TapRunner();
     private String status = "等待任务";
     private boolean inFlight;
@@ -40,6 +43,16 @@ public final class TapService extends AccessibilityService {
     private View picker;
     private PointMarkers markers;
     private PointStore store;
+    private ClockBadge floatingClock;
+    private final Handler clockHandler = new Handler(Looper.getMainLooper());
+    private final Runnable clockUpdate = new Runnable() {
+        @Override public void run() {
+            if (floatingClock == null || appForeground) return;
+            long now = System.currentTimeMillis();
+            floatingClock.update(now);
+            clockHandler.postDelayed(this, 100 - now % 100);
+        }
+    };
 
     @Override protected void onServiceConnected() {
         windows = (WindowManager) getSystemService(WINDOW_SERVICE);
@@ -174,6 +187,7 @@ public final class TapService extends AccessibilityService {
 
     void showToolbar() {
         showMarkers();
+        showFloatingClock();
         if (toolbar != null) return;
         LinearLayout bar = verticalBar();
         editingControls = verticalBar();
@@ -292,10 +306,10 @@ public final class TapService extends AccessibilityService {
 
     private void deleteLastPoint() {
         if (isActive()) return;
-        List<TapSequence.Point> points = store.load(false);
+        List<TapSequence.Point> points = store.load();
         if (points.isEmpty()) return;
         points.remove(points.size() - 1);
-        store.save(false, points);
+        store.save(points);
         refreshMarkers();
     }
 
@@ -329,13 +343,45 @@ public final class TapService extends AccessibilityService {
 
     void refreshMarkers() {
         if (markers == null) return;
-        markers.points = store.load(false);
+        markers.points = store.load();
         markers.invalidate();
+    }
+
+    static void setAppForeground(boolean foreground) {
+        appForeground = foreground;
+        if (connected != null) connected.updateClockVisibility();
+    }
+
+    private void updateClockVisibility() {
+        if (floatingClock == null) return;
+        floatingClock.setVisibility(appForeground ? View.GONE : View.VISIBLE);
+        clockHandler.removeCallbacks(clockUpdate);
+        if (!appForeground) clockUpdate.run();
+    }
+
+    private void showFloatingClock() {
+        if (floatingClock != null) return;
+        ClockBadge view = new ClockBadge(this);
+        WindowManager.LayoutParams p = params(-2, -2);
+        p.gravity = Gravity.TOP | Gravity.RIGHT;
+        p.x = dp(8);
+        p.y = dp(28);
+        p.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        p.setTitle("秒杀助手浮钟");
+        if (Build.VERSION.SDK_INT >= 30) p.setFitInsetsTypes(0);
+        windows.addView(view, p);
+        floatingClock = view;
+        updateClockVisibility();
     }
 
     void hideOverlays() {
         hidePicker();
         hideToolbar();
+        if (floatingClock != null) {
+            clockHandler.removeCallbacks(clockUpdate);
+            windows.removeView(floatingClock);
+            floatingClock = null;
+        }
         if (markers != null) {
             windows.removeView(markers);
             markers = null;
@@ -385,7 +431,7 @@ public final class TapService extends AccessibilityService {
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
                     size = displaySize();
-                    points = store.load(false);
+                    points = store.load();
                     selected = TapSequence.findPoint(points, x, y, dp(20), size.x, size.y);
                     original = selected < 0 ? null : points.get(selected);
                     startX = x;
@@ -398,7 +444,7 @@ public final class TapService extends AccessibilityService {
                 case MotionEvent.ACTION_UP:
                     previewMove(x, y);
                     if (points != null && selected >= 0 && moved) {
-                        store.save(false, points);
+                        store.save(points);
                     } else if (points != null && selected < 0 && !moved) {
                         addPoint(points, x, y, size);
                     }
@@ -439,7 +485,7 @@ public final class TapService extends AccessibilityService {
                 throw new IllegalArgumentException("已达到 30 个点击点上限");
             }
             points.add(new TapSequence.Point(x, y, size.x, size.y, PointStore.DEFAULT_INTERVAL, 1));
-            store.save(false, points);
+            store.save(points);
         } catch (IllegalArgumentException e) {
             Toast.makeText(this, e.getMessage(), Toast.LENGTH_SHORT).show();
         }

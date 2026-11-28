@@ -5,7 +5,7 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.view.MotionEvent;
 import android.view.View;
-import java.util.List;
+import android.view.ViewConfiguration;
 
 final class TapGrid extends View {
     interface Listener {
@@ -16,11 +16,6 @@ final class TapGrid extends View {
         final int[][] counts = new int[TapSequence.ROWS][TapSequence.COLUMNS];
         int lastCol = -1, lastRow = -1;
 
-        void clear() {
-            for (int[] row : counts) java.util.Arrays.fill(row, 0);
-            lastCol = lastRow = -1;
-        }
-
         void add(int col, int row) {
             counts[row][col]++;
             lastCol = col;
@@ -30,26 +25,18 @@ final class TapGrid extends View {
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Hits hits;
-    private List<TapSequence.Point> points;
     private final Listener listener;
+    private final int touchSlop;
+    private float downX, downY;
+    private boolean tapping;
 
-    TapGrid(Context context, List<TapSequence.Point> points, Hits hits, Listener listener) {
+    TapGrid(Context context, Hits hits, Listener listener) {
         super(context);
-        this.points = points;
         this.hits = hits;
         this.listener = listener;
+        touchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
         setContentDescription("50 列、100 行的测试网格");
         setClickable(true);
-    }
-
-    void setPoints(List<TapSequence.Point> points) {
-        this.points = points;
-        invalidate();
-    }
-
-    void clearHits() {
-        hits.clear();
-        invalidate();
     }
 
     void hit(int col, int row) {
@@ -78,12 +65,6 @@ final class TapGrid extends View {
             paint.setColor(row % 10 == 0 ? 0xff45627b : 0xff233a50);
             canvas.drawLine(0, row * dy, getWidth(), row * dy, paint);
         }
-        for (int i = 0; i < points.size(); i++) {
-            TapSequence.Point point = points.get(i);
-            paint.setColor(0xff93afff);
-            float x = (point.x + .5f) * dx, y = (point.y + .5f) * dy;
-            canvas.drawCircle(x, y, Math.min(dx, dy) * .43f, paint);
-        }
         if (hits.lastCol >= 0) {
             paint.setColor(0xffe5ff85);
             paint.setStrokeWidth(2);
@@ -98,13 +79,37 @@ final class TapGrid extends View {
     }
 
     @Override public boolean onTouchEvent(MotionEvent event) {
-        if (event.getActionMasked() == MotionEvent.ACTION_UP) {
-            int col = TapSequence.cell(event.getX(), getWidth(), TapSequence.COLUMNS);
-            int row = TapSequence.cell(event.getY(), getHeight(), TapSequence.ROWS);
-            if (col >= 0 && row >= 0) listener.selected(col, row, event.getEventTime());
-            performClick();
+        float x = event.getX(), y = event.getY();
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                downX = x;
+                downY = y;
+                tapping = true;
+                break;
+            case MotionEvent.ACTION_MOVE:
+                tapping &= withinTapDistance(x, y);
+                break;
+            case MotionEvent.ACTION_UP:
+                if (tapping && withinTapDistance(x, y)) {
+                    int col = TapSequence.cell(x, getWidth(), TapSequence.COLUMNS);
+                    int row = TapSequence.cell(y, getHeight(), TapSequence.ROWS);
+                    if (col >= 0 && row >= 0) listener.selected(col, row, event.getEventTime());
+                    performClick();
+                }
+                tapping = false;
+                break;
+            case MotionEvent.ACTION_CANCEL:
+            case MotionEvent.ACTION_POINTER_DOWN:
+                tapping = false;
+                break;
+            default:
+                break;
         }
         return true;
+    }
+
+    private boolean withinTapDistance(float x, float y) {
+        return Math.abs(x - downX) <= touchSlop && Math.abs(y - downY) <= touchSlop;
     }
 
     @Override public boolean performClick() {

@@ -6,6 +6,8 @@ import java.util.List;
 
 public final class SequenceTest {
     public static void main(String[] args) {
+        check(TaskTime.clockText(TaskTime.parse("2026-11-28 18:10:00.999")).equals("18:10:00.9"));
+        check(TaskTime.clockText(TaskTime.parse("2026-11-28 18:10:01")).equals("18:10:01.0"));
         check(TapSequence.firstPress(36_000_000, 100) == 35_999_900);
         rejects(() -> TapSequence.firstPress(36_000_000, 150));
         rejects(() -> TapSequence.firstPress(36_000_000, -100));
