@@ -11,6 +11,15 @@ public final class SequenceTest {
         rejects(() -> TapSequence.firstPress(36_000_000, -100));
         long midnight = TaskTime.parse("2026-11-29 00:00:00");
         check(TapSequence.firstPress(midnight, 100) == TaskTime.parse("2026-11-28 23:59:59.900"));
+        check(TaskTime.nextBoundary(TaskTime.parse("2026-11-28 18:10:00"), 60)
+                == TaskTime.parse("2026-11-28 19:00:00"));
+        check(TaskTime.nextBoundary(TaskTime.parse("2026-11-28 18:10:00"), 30)
+                == TaskTime.parse("2026-11-28 18:30:00"));
+        check(TaskTime.nextBoundary(TaskTime.parse("2026-11-28 18:30:00"), 30)
+                == TaskTime.parse("2026-11-28 19:00:00"));
+        check(TaskTime.nextBoundary(TaskTime.parse("2026-11-28 23:59:59.999"), 60) == midnight);
+        check(TaskTime.nextBoundary(TaskTime.parse("2026-11-29 00:00:00"), 60)
+                == TaskTime.parse("2026-11-29 01:00:00"));
         rejects(() -> TaskTime.parse("2026-02-29 10:00:00"));
         rejects(() -> TaskTime.parse("2026-11-28 25:00:00"));
         rejects(() -> new TapSequence.Point(50, 0, 0, 100, 200, 100));

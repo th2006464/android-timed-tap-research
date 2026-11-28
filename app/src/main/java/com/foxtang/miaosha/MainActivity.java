@@ -143,11 +143,12 @@ public final class MainActivity extends Activity {
         LinearLayout adjust = new LinearLayout(this);
         addEqual(adjust, button("−100 ms", false, v -> adjustAdvance(-100)));
         addEqual(adjust, button("+100 ms", false, v -> adjustAdvance(100)));
-        addEqual(adjust, button("5 秒后", false, v -> {
-            target.setText(quickTime());
-            updatePreview();
-        }));
+        addEqual(adjust, button("5 秒后", false, v -> target.setText(quickTime())));
         settings.addView(adjust);
+        LinearLayout boundaries = new LinearLayout(this);
+        addEqual(boundaries, button("下一个整点", false, v -> selectBoundary(60)));
+        addEqual(boundaries, button("下一个半小时刻度", false, v -> selectBoundary(30)));
+        settings.addView(boundaries);
         preview = text("", 14, MUTED);
         settings.addView(preview);
         android.text.TextWatcher watcher = new android.text.TextWatcher() {
@@ -205,12 +206,15 @@ public final class MainActivity extends Activity {
         card.addView(button("打开悬浮选点工具", false, v -> {
             try {
                 service().showToolbar();
-                toast("切到目标界面，再使用顶部的选点工具");
+                toast("切到目标 App，再使用顶部的「添加点击点」");
             } catch (RuntimeException e) {
                 toast(e.getMessage() == null ? "无法打开悬浮选点工具" : e.getMessage());
             }
         }));
-        card.addView(text("选点后返回本页设置次数。安排任务后，切回目标界面并保持屏幕亮起、解锁和方向不变。点击会发往当时显示的界面。", 13, MUTED));
+        card.addView(button("隐藏悬浮工具和点位", false, v -> {
+            if (TapService.connected != null) TapService.connected.hideOverlays();
+        }));
+        card.addView(text("连续点选后按「完成选点」。编号会随点位保留。安排任务后切回目标 App，并保持屏幕亮起、解锁和方向不变。", 13, MUTED));
     }
 
     private void addGrid(LinearLayout page) {
@@ -348,6 +352,11 @@ public final class MainActivity extends Activity {
         advance.setText(String.valueOf(Math.max(0L, Math.min(60_000L, (long) old + delta))));
     }
 
+    private void selectBoundary(int minutes) {
+        long next = TaskTime.nextBoundary(System.currentTimeMillis(), minutes);
+        target.setText(TaskTime.format(next, "yyyy-MM-dd HH:mm:ss"));
+    }
+
     private String quickTime() {
         long futureSecond = ((System.currentTimeMillis() + 5999) / 1000) * 1000;
         return TaskTime.format(futureSecond, "yyyy-MM-dd HH:mm:ss");
@@ -369,12 +378,14 @@ public final class MainActivity extends Activity {
             LinearLayout actions = new LinearLayout(this);
             addEqual(actions, button("设置", false, v -> editPoint(index)));
             Button up = button("上移", false, v -> {
+                if (screenPlanLocked()) return;
                 Collections.swap(points, index - 1, index);
                 savePoints();
             });
             up.setEnabled(i > 0);
             addEqual(actions, up);
             addEqual(actions, button("移除", false, v -> {
+                if (screenPlanLocked()) return;
                 points.remove(index);
                 savePoints();
             }));
@@ -384,10 +395,19 @@ public final class MainActivity extends Activity {
 
     private void savePoints() {
         store.save(simulation, points);
+        if (!simulation && TapService.connected != null) TapService.connected.refreshMarkers();
         refreshPoints();
     }
 
+    private boolean screenPlanLocked() {
+        TapService service = TapService.connected;
+        if (simulation || service == null || !service.isActive()) return false;
+        toast("请先取消当前屏幕点击任务");
+        return true;
+    }
+
     private void editPoint(int index) {
+        if (screenPlanLocked()) return;
         TapSequence.Point p = points.get(index);
         LinearLayout fields = column();
         fields.setPadding(dp(20), 0, dp(20), 0);

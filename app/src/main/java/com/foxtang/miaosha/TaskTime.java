@@ -1,6 +1,7 @@
 package com.foxtang.miaosha;
 
 import java.text.SimpleDateFormat;
+import java.util.Calendar;
 import java.util.Date;
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -20,6 +21,17 @@ final class TaskTime {
         } catch (java.text.ParseException e) {
             throw invalid();
         }
+    }
+
+    static long nextBoundary(long now, int minutes) {
+        Calendar time = Calendar.getInstance();
+        time.setTimeInMillis(now);
+        time.add(Calendar.MILLISECOND, -time.get(Calendar.SECOND) * 1000
+                - time.get(Calendar.MILLISECOND));
+        do {
+            time.add(Calendar.MINUTE, 1);
+        } while (time.get(Calendar.MINUTE) % minutes != 0);
+        return time.getTimeInMillis();
     }
 
     static String format(long time, String pattern) {

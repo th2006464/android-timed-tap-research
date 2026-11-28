@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService;
 import android.accessibilityservice.GestureDescription;
 import android.app.KeyguardManager;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -29,6 +30,7 @@ public final class TapService extends AccessibilityService {
     private WindowManager windows;
     private View toolbar;
     private View picker;
+    private PointMarkers markers;
     private PointStore store;
 
     @Override protected void onServiceConnected() {
@@ -52,9 +54,13 @@ public final class TapService extends AccessibilityService {
 
     private void disconnect() {
         runner.cancel();
-        hidePicker();
-        hideToolbar();
+        hideOverlays();
         if (connected == this) connected = null;
+    }
+
+    @Override public void onConfigurationChanged(Configuration config) {
+        super.onConfigurationChanged(config);
+        refreshMarkers();
     }
 
     boolean isActive() {
@@ -70,6 +76,7 @@ public final class TapService extends AccessibilityService {
     }
 
     void arm(List<TapSequence.Point> points, long firstWallTime) {
+        if (isActive()) throw new IllegalStateException("请先取消当前任务");
         if (inFlight) throw new IllegalStateException("请等待上一手势结束");
         Point size = displaySize();
         for (TapSequence.Point point : points) {
@@ -78,6 +85,7 @@ public final class TapService extends AccessibilityService {
             }
         }
         List<TapSequence.Step> steps = TapSequence.plan(points);
+        showMarkers();
         runner.start(steps, firstWallTime, this::dispatch, failure ->
                 status = failure == null ? "已完成 · " + steps.size() + " 次点击" : failure);
         hidePicker();
@@ -128,18 +136,19 @@ public final class TapService extends AccessibilityService {
 
     void showToolbar() {
         if (isActive()) throw new IllegalStateException("请先取消当前任务");
+        showMarkers();
         if (toolbar != null) return;
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(6), 0, dp(6), 0);
         bar.setBackgroundColor(0xff18283a);
         Button select = new Button(this);
-        select.setText("选取点击点");
+        select.setText("添加点击点");
         select.setOnClickListener(v -> showPicker());
         bar.addView(select);
         Button close = new Button(this);
-        close.setText("关闭");
-        close.setOnClickListener(v -> hideToolbar());
+        close.setText("隐藏");
+        close.setOnClickListener(v -> hideOverlays());
         bar.addView(close);
         WindowManager.LayoutParams p = params(-2, -2);
         p.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
@@ -151,12 +160,11 @@ public final class TapService extends AccessibilityService {
         if (picker != null || isActive()) return;
         FrameLayout overlay = new FrameLayout(this);
         overlay.setBackgroundColor(0x22152230);
-        overlay.addView(new PointMarkers(store.load(false)), new FrameLayout.LayoutParams(-1, -1));
         Button close = new Button(this);
-        close.setText("取消选点");
+        close.setText("完成选点");
         close.setOnClickListener(v -> hidePicker());
         overlay.addView(close, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.RIGHT));
-        Toast.makeText(this, "轻触屏幕选择一个位置", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "轻触屏幕添加点，结束后点「完成选点」", Toast.LENGTH_SHORT).show();
         overlay.setOnTouchListener((v, event) -> {
             if (event.getActionMasked() == MotionEvent.ACTION_UP) record(event);
             return true;
@@ -166,14 +174,41 @@ public final class TapService extends AccessibilityService {
         picker = overlay;
     }
 
+    private void showMarkers() {
+        if (markers == null) {
+            PointMarkers view = new PointMarkers();
+            WindowManager.LayoutParams p = params(-1, -1);
+            p.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+            p.setTitle("秒杀助手点位");
+            view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            windows.addView(view, p);
+            markers = view;
+        }
+        refreshMarkers();
+    }
+
+    void refreshMarkers() {
+        if (markers == null) return;
+        markers.points = store.load(false);
+        markers.invalidate();
+    }
+
+    void hideOverlays() {
+        hidePicker();
+        hideToolbar();
+        if (markers != null) {
+            windows.removeView(markers);
+            markers = null;
+        }
+    }
+
     private final class PointMarkers extends View {
-        private final List<TapSequence.Point> points;
+        private List<TapSequence.Point> points = java.util.Collections.emptyList();
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final int[] location = new int[2];
 
-        PointMarkers(List<TapSequence.Point> points) {
+        PointMarkers() {
             super(TapService.this);
-            this.points = points;
         }
 
         @Override protected void onDraw(Canvas canvas) {
@@ -186,7 +221,9 @@ public final class TapService extends AccessibilityService {
                 if (point.width != size.x || point.height != size.y) continue;
                 float x = point.x - location[0];
                 float y = point.y - location[1];
-                paint.setColor(0xdd254fc2);
+                paint.setColor(0xfff0f7ff);
+                canvas.drawCircle(x, y, dp(16), paint);
+                paint.setColor(0xee2444a8);
                 canvas.drawCircle(x, y, dp(14), paint);
                 paint.setColor(0xffffffff);
                 canvas.drawText(String.valueOf(i + 1), x, y - (paint.ascent() + paint.descent()) / 2, paint);
@@ -204,11 +241,10 @@ public final class TapService extends AccessibilityService {
             points.add(new TapSequence.Point((int) event.getRawX(), (int) event.getRawY(),
                     size.x, size.y, PointStore.DEFAULT_INTERVAL, 1));
             store.save(false, points);
-            Toast.makeText(this, "已添加第 " + points.size() + " 个点击点", Toast.LENGTH_SHORT).show();
+            refreshMarkers();
         } catch (IllegalArgumentException e) {
             Toast.makeText(this, e.getMessage(), Toast.LENGTH_SHORT).show();
         }
-        hidePicker();
     }
 
     private Point displaySize() {
