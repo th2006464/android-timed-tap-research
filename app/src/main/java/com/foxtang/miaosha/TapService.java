@@ -216,8 +216,8 @@ public final class TapService extends AccessibilityService {
         }
     }
 
-    private static final int BAR_WIDTH = 44;
-    private static final int BUTTON_HEIGHT = 40;
+    private static final int BAR_WIDTH = 36;
+    private static final int BUTTON_HEIGHT = 34;
 
     void showToolbar() {
         showMarkers();
@@ -299,9 +299,9 @@ public final class TapService extends AccessibilityService {
         button.setMinWidth(0);
         button.setMinHeight(0);
         GradientDrawable background = new GradientDrawable();
-        background.setColor(0x8a18283a);
+        background.setColor(0x5518283a);
         background.setCornerRadius(dp(9));
-        background.setStroke(dp(1), 0x66ffffff);
+        background.setStroke(dp(1), 0x42ffffff);
         button.setBackground(background);
         button.setLayoutParams(new LinearLayout.LayoutParams(dp(BAR_WIDTH), dp(BUTTON_HEIGHT)));
         button.setOnClickListener(listener);
@@ -311,7 +311,7 @@ public final class TapService extends AccessibilityService {
     private Button iconButton(String symbol, String description, View.OnClickListener action,
                               boolean onTouchDown) {
         Button button = sideButton(symbol, action);
-        button.setTextSize(20);
+        button.setTextSize(18);
         button.setContentDescription(description);
         if (onTouchDown) {
             button.setOnTouchListener((v, event) -> {
@@ -545,9 +545,9 @@ public final class TapService extends AccessibilityService {
                 if (point.width != size.x || point.height != size.y) continue;
                 float x = point.x - location[0];
                 float y = point.y - location[1];
-                paint.setColor(0xbaf0f7ff);
+                paint.setColor(0x75f0f7ff);
                 canvas.drawCircle(x, y, dp(16), paint);
-                paint.setColor(0x802444a8);
+                paint.setColor(0x482444a8);
                 canvas.drawCircle(x, y, dp(14), paint);
                 paint.setColor(0xffffffff);
                 canvas.drawText(String.valueOf(i + 1), x, y - (paint.ascent() + paint.descent()) / 2, paint);

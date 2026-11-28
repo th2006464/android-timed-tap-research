@@ -331,17 +331,22 @@ public final class MainActivity extends Activity {
         LinearLayout card = card(page);
         heading(card, "屏幕选点");
         card.addView(button("创建悬浮点", false, v -> {
-            try {
-                service().showToolbar();
-                toast("切到目标 App，再点侧栏 ＋ 添加点位");
-            } catch (RuntimeException e) {
-                toast(e.getMessage() == null ? "无法创建悬浮点" : e.getMessage());
-            }
+            if (openPointTools()) toast("切到目标 App，再点侧栏 ＋ 添加点位");
         }));
         card.addView(button("隐藏悬浮工具和点位", false, v -> {
             if (!screenPlanLocked() && TapService.connected != null) TapService.connected.hideOverlays();
         }));
         card.addView(text("选点时可拖动已有编号。完成选点后，切回目标 App 可直接在侧栏暂停、继续或停止。", 13, MUTED));
+    }
+
+    private boolean openPointTools() {
+        try {
+            service().showToolbar();
+            return true;
+        } catch (RuntimeException error) {
+            toast(error.getMessage() == null ? "无法显示悬浮点和侧栏" : error.getMessage());
+            return false;
+        }
     }
 
     private void createTask() {
@@ -420,6 +425,7 @@ public final class MainActivity extends Activity {
         store.selectTask(name);
         savePoints();
         refreshTaskPanel();
+        openPointTools();
     }
 
     private TapTask readTask() {
