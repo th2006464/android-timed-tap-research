@@ -63,7 +63,7 @@ final class PointStore {
 
     void savePreset(String name, List<TapSequence.Point> points, TapTask task) {
         JSONArray settings = new JSONArray().put(task.timed).put(task.target)
-                .put(task.advance).put(task.repeat);
+                .put(task.advance);
         prefs.edit().putString(PRESET_PREFIX + name, encodePoints(points))
                 .putString(STOP_PREFIX + name, task.stop)
                 .putString(TASK_PREFIX + name, settings.toString())
@@ -74,11 +74,19 @@ final class PointStore {
         String stop = prefs.getString(STOP_PREFIX + name, "");
         try {
             JSONArray config = new JSONArray(prefs.getString(TASK_PREFIX + name, "[]"));
-            return new TapTask(config.getBoolean(0), config.getString(1), config.getInt(2),
-                    stop, config.getBoolean(3));
+            boolean timed = config.getBoolean(0);
+            return new TapTask(timed, config.getString(1), config.getInt(2),
+                    timed || stop.matches("[0-9]+") ? stop : "");
         } catch (JSONException ignored) {
-            return new TapTask(false, "", advance(), stop, false);
+            return new TapTask(false, "", advance(), "");
         }
+    }
+
+    void deleteTask(String name) {
+        SharedPreferences.Editor edit = prefs.edit().remove(PRESET_PREFIX + name)
+                .remove(STOP_PREFIX + name).remove(TASK_PREFIX + name);
+        if (name.equals(selectedTask())) edit.remove("selectedTask");
+        edit.apply();
     }
 
     String selectedTask() {

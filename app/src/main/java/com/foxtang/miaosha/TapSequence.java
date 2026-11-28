@@ -17,7 +17,7 @@ final class TapSequence {
             if (width < 0 || height < 0 || x < 0 || y < 0
                     || x >= (width == 0 ? COLUMNS : width) || y >= (height == 0 ? ROWS : height)
                     || (width == 0) != (height == 0)
-                    || interval < 100 || interval > MAX_INTERVAL || count < 1 || count > MAX_COUNT) {
+                    || interval < 100 || interval > MAX_INTERVAL || count < 0 || count > MAX_COUNT) {
                 throw new IllegalArgumentException("点击点参数无效");
             }
             this.x = x;
@@ -51,16 +51,11 @@ final class TapSequence {
 
     static final class Cursor {
         private final List<Step> steps;
-        private final boolean repeat;
-        private final long cycleLength;
         private int index;
-        private long cycleOffset;
+        private long continuousOffset;
 
-        Cursor(List<Step> steps, boolean repeat) {
+        Cursor(List<Step> steps) {
             this.steps = steps;
-            this.repeat = repeat;
-            Step last = steps.get(steps.size() - 1);
-            cycleLength = last.offset + last.point.interval;
         }
 
         Step step() {
@@ -68,15 +63,16 @@ final class TapSequence {
         }
 
         long offset() {
-            return cycleOffset + step().offset;
+            return step().offset + continuousOffset;
         }
 
         boolean advance() {
-            if (++index < steps.size()) return true;
-            if (!repeat) return false;
-            index = 0;
-            cycleOffset += cycleLength;
-            return true;
+            Point point = step().point;
+            if (point.count == 0) {
+                continuousOffset += point.interval;
+                return true;
+            }
+            return ++index < steps.size();
         }
     }
 
@@ -95,6 +91,10 @@ final class TapSequence {
         long elapsed = 0;
         for (int index = 0; index < points.size(); index++) {
             Point point = points.get(index);
+            if (point.count == 0) {
+                steps.add(new Step(point, index, elapsed));
+                break;
+            }
             for (int i = 0; i < point.count; i++) {
                 steps.add(new Step(point, index, elapsed));
                 elapsed += point.interval;

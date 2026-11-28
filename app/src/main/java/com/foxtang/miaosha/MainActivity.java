@@ -1,7 +1,9 @@
 package com.foxtang.miaosha;
 
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ComponentName;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
@@ -15,8 +17,8 @@ import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
+import android.view.accessibility.AccessibilityManager;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -39,11 +41,11 @@ public final class MainActivity extends Activity {
     private List<TapSequence.Point> points;
     private PointStore store;
     private boolean testing;
-    private boolean repeatEnabled;
+    private boolean accessibilityEnabled;
     private int taskMode = -1;
     private String taskName = "";
     private LinearLayout taskList, taskEditor, timedSettings;
-    private TextView taskModeLabel, manualHelp;
+    private TextView taskModeLabel, manualHelp, stopLabel;
     private String draftTarget, draftAdvance, draftStop;
     private int testScroll, screenScroll;
     private int hitCount;
@@ -52,7 +54,6 @@ public final class MainActivity extends Activity {
     private Button pauseControl;
     private ScrollView scroll;
     private ClockBadge floatingClock;
-    private CheckBox repeatControl;
     private LinearLayout rows;
     private TapGrid grid;
 
@@ -88,7 +89,6 @@ public final class MainActivity extends Activity {
             testing = state.getBoolean("testing");
             taskMode = state.getInt("taskMode", -1);
             taskName = state.getString("taskName", "");
-            repeatEnabled = state.getBoolean("repeat");
             testScroll = state.getInt("testScroll");
             screenScroll = state.getInt("screenScroll");
         } else if (!store.selectedTask().isEmpty()) {
@@ -98,7 +98,6 @@ public final class MainActivity extends Activity {
             if (!selected.target.isEmpty()) draftTarget = selected.target;
             draftAdvance = String.valueOf(selected.advance);
             draftStop = selected.stop;
-            repeatEnabled = selected.repeat;
         }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().setStatusBarColor(PAPER);
@@ -113,7 +112,6 @@ public final class MainActivity extends Activity {
         state.putBoolean("testing", testing);
         state.putInt("taskMode", taskMode);
         state.putString("taskName", taskName);
-        state.putBoolean("repeat", repeatEnabled);
         state.putString("target", draftTarget);
         state.putString("advance", draftAdvance);
         state.putString("stop", draftStop);
@@ -124,6 +122,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        accessibilityEnabled = isTapServiceEnabled();
         TapService.setAppForeground(true);
         store.watchScreenPoints(screenPointChanges);
         if (!testing) {
@@ -146,6 +145,7 @@ public final class MainActivity extends Activity {
         serviceHint = null;
         LinearLayout shell = column();
         shell.setBackgroundColor(PAPER);
+        if (!testing) addAccessibilityStatus(shell);
         LinearLayout tabs = new LinearLayout(this);
         tabs.setPadding(dp(18), dp(6), dp(18), 0);
         addEqual(tabs, button("屏幕点击", !testing, v -> switchTo(false)));
@@ -176,6 +176,28 @@ public final class MainActivity extends Activity {
         ScrollView current = scroll;
         int offset = testing ? testScroll : screenScroll;
         if (offset > 0) current.post(() -> current.scrollTo(0, offset));
+    }
+
+    private void addAccessibilityStatus(LinearLayout shell) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(18), dp(5), dp(18), 0);
+        serviceHint = text("", 14, MUTED);
+        row.addView(serviceHint, new LinearLayout.LayoutParams(0, -2, 1));
+        row.addView(button("打开无障碍设置", false,
+                v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))));
+        shell.addView(row);
+    }
+
+    private boolean isTapServiceEnabled() {
+        AccessibilityManager manager = (AccessibilityManager) getSystemService(ACCESSIBILITY_SERVICE);
+        if (manager == null) return false;
+        ComponentName expected = new ComponentName(this, TapService.class);
+        for (AccessibilityServiceInfo info : manager.getEnabledAccessibilityServiceList(
+                AccessibilityServiceInfo.FEEDBACK_ALL_MASK)) {
+            if (expected.equals(ComponentName.unflattenFromString(info.getId()))) return true;
+        }
+        return false;
     }
 
     private void buildScreenPage(LinearLayout page) {
@@ -236,17 +258,12 @@ public final class MainActivity extends Activity {
         advance.addTextChangedListener(watcher);
         updatePreview();
 
-        taskEditor.addView(text("自动停止时间（可选）", 14, MUTED));
+        stopLabel = text("", 14, MUTED);
+        taskEditor.addView(stopLabel);
         stopTime = input(false, draftStop);
         stopTime.setSingleLine(true);
         stopTime.setHint("年-月-日 时:分:秒");
         taskEditor.addView(stopTime);
-
-        repeatControl = new CheckBox(this);
-        repeatControl.setText("循环点击，直到停止");
-        repeatControl.setChecked(repeatEnabled);
-        repeatControl.setOnCheckedChangeListener((button, checked) -> repeatEnabled = checked);
-        taskEditor.addView(repeatControl);
 
         LinearLayout controls = new LinearLayout(this);
         addEqual(controls, button("开始", true, v -> start()));
@@ -263,7 +280,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout pointCard = card(page);
         heading(pointCard, "点击点 · 按列表顺序执行");
-        pointCard.addView(text("每轮次数是每个点点几下。点击间隔决定何时发出下一次点击。", 13, MUTED));
+        pointCard.addView(text("次数填 0 时，该点持续点击，后续点位不会执行。", 13, MUTED));
         rows = column();
         pointCard.addView(rows);
         refreshPoints();
@@ -296,10 +313,6 @@ public final class MainActivity extends Activity {
     private void addScreenOptions(LinearLayout page) {
         LinearLayout card = card(page);
         heading(card, "屏幕选点");
-        serviceHint = text("", 14, MUTED);
-        card.addView(serviceHint);
-        card.addView(button("打开无障碍设置", false,
-                v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))));
         card.addView(button("打开悬浮选点工具", false, v -> {
             try {
                 service().showToolbar();
@@ -323,7 +336,6 @@ public final class MainActivity extends Activity {
                     store.selectTask("");
                     target.setText(quickTime());
                     stopTime.setText("");
-                    repeatControl.setChecked(false);
                     refreshTaskPanel();
                 }).setNegativeButton("取消", null).show();
     }
@@ -334,14 +346,41 @@ public final class MainActivity extends Activity {
         if (names.isEmpty()) taskList.addView(text("尚未保存任务", 14, MUTED));
         for (String name : names) {
             TapTask task = store.loadTask(name);
-            taskList.addView(button(name + " · " + task.label(), name.equals(taskName),
-                    v -> selectSavedTask(name)));
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            TextView label = text(name + " · " + task.label(), 14, name.equals(taskName) ? BLUE : INK);
+            label.setMaxLines(2);
+            label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
+            row.addView(button("加载", name.equals(taskName), v -> selectSavedTask(name)));
+            row.addView(button("删除", false, v -> deleteTask(name)));
+            taskList.addView(row);
         }
         taskEditor.setVisibility(taskMode < 0 ? View.GONE : View.VISIBLE);
         timedSettings.setVisibility(taskMode == 1 ? View.VISIBLE : View.GONE);
         manualHelp.setVisibility(taskMode == 0 ? View.VISIBLE : View.GONE);
+        stopLabel.setText(taskMode == 1 ? "自动停止时间（可选）" : "运行时长（秒，可留空）");
+        stopTime.setInputType(taskMode == 1
+                ? InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                : InputType.TYPE_CLASS_NUMBER);
+        stopTime.setHint(taskMode == 1 ? "年-月-日 时:分:秒" : "留空时按点位次数执行");
+        stopTime.setSingleLine(true);
         taskModeLabel.setText((taskName.isEmpty() ? "新任务" : taskName)
                 + (taskMode == 1 ? " · 定时开始" : " · 手动运行"));
+    }
+
+    private void deleteTask(String name) {
+        if (screenPlanLocked()) return;
+        new AlertDialog.Builder(this).setTitle("删除任务？").setMessage(name)
+                .setNegativeButton("取消", null)
+                .setPositiveButton("删除", (dialog, which) -> {
+                    store.deleteTask(name);
+                    if (name.equals(taskName)) {
+                        taskName = "";
+                        taskMode = -1;
+                    }
+                    refreshTaskPanel();
+                }).show();
     }
 
     private void selectSavedTask(String name) {
@@ -352,7 +391,6 @@ public final class MainActivity extends Activity {
         target.setText(config.target.isEmpty() ? quickTime() : config.target);
         advance.setText(String.valueOf(config.advance));
         stopTime.setText(config.stop);
-        repeatControl.setChecked(config.repeat);
         points = store.loadPreset(name);
         store.selectTask(name);
         savePoints();
@@ -364,13 +402,10 @@ public final class MainActivity extends Activity {
         int lead = timed ? number(advance) : store.advance();
         String targetText = timed ? value(target) : "";
         String stop = value(stopTime);
-        if (timed) {
-            long first = TapSequence.firstPress(TaskTime.parse(targetText), lead);
-            TaskTime.stopAfter(stop, first);
-        } else if (!stop.isEmpty()) {
-            TaskTime.parse(stop);
-        }
-        return new TapTask(timed, targetText, lead, stop, repeatEnabled);
+        TapTask task = new TapTask(timed, targetText, lead, stop);
+        long first = timed ? TapSequence.firstPress(TaskTime.parse(targetText), lead) : 0;
+        task.stopAt(first);
+        return task;
     }
 
     private void savePreset() {
@@ -473,9 +508,14 @@ public final class MainActivity extends Activity {
         boolean paused = service != null && service.isPaused();
         pauseControl.setEnabled(active);
         pauseControl.setText(paused ? "继续" : "暂停");
-        repeatControl.setEnabled(!active);
-        if (serviceHint != null) serviceHint.setText(service == null
-                ? "需要启用「秒杀助手」无障碍服务" : "无障碍服务已连接");
+        if (serviceHint != null) {
+            String state = service != null ? "无障碍 · 已启用"
+                    : accessibilityEnabled ? "无障碍 · 正在连接" : "无障碍 · 未启用";
+            if (!android.text.TextUtils.equals(state, serviceHint.getText())) {
+                serviceHint.setText(state);
+                serviceHint.setTextColor(service != null ? 0xff176744 : MUTED);
+            }
+        }
     }
 
     private void showLog() {
@@ -524,7 +564,7 @@ public final class MainActivity extends Activity {
             final int index = i;
             TapSequence.Point p = points.get(i);
             String position = p.x + ", " + p.y + " px";
-            rows.addView(text((i + 1) + ".  " + position + "  ·  " + p.count + " 次  ·  " + p.interval + " ms",
+            rows.addView(text((i + 1) + ".  " + position + "  ·  " + (p.count == 0 ? "持续点击" : p.count + " 次") + "  ·  " + p.interval + " ms",
                     15, INK));
             LinearLayout actions = new LinearLayout(this);
             addEqual(actions, button("设置", false, v -> editPoint(index)));
@@ -562,14 +602,27 @@ public final class MainActivity extends Activity {
         TapSequence.Point p = points.get(index);
         LinearLayout fields = column();
         fields.setPadding(dp(20), 0, dp(20), 0);
-        fields.addView(text("每轮点击次数（1–100）", 14, MUTED));
+        fields.addView(text("点击次数（0–100，0 为持续点击）", 14, MUTED));
         EditText count = input(true, String.valueOf(p.count));
         fields.addView(count);
-        fields.addView(text("点击间隔（100–60000 ms）", 14, MUTED));
+        LinearLayout intervalLabel = new LinearLayout(this);
+        intervalLabel.addView(text("点击间隔（ms）", 14, MUTED), new LinearLayout.LayoutParams(0, -2, 1));
+        intervalLabel.addView(text("1 秒 = 1000 ms", 13, MUTED));
+        fields.addView(intervalLabel);
         EditText interval = input(true, String.valueOf(p.interval));
         fields.addView(interval);
+        LinearLayout fast = new LinearLayout(this);
+        addEqual(fast, button("1 秒 5 次", false, v -> interval.setText("200")));
+        addEqual(fast, button("1 秒 10 次", false, v -> interval.setText("100")));
+        fields.addView(fast);
+        LinearLayout slow = new LinearLayout(this);
+        addEqual(slow, button("10 秒 1 次", false, v -> interval.setText("10000")));
+        addEqual(slow, button("30 秒 1 次", false, v -> interval.setText("30000")));
+        fields.addView(slow);
+        ScrollView editor = new ScrollView(this);
+        editor.addView(fields);
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("第 " + (index + 1) + " 个点击点")
-                .setView(fields).setNegativeButton("取消", null).setPositiveButton("保存", null).create();
+                .setView(editor).setNegativeButton("取消", null).setPositiveButton("保存", null).create();
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             try {
                 points.set(index, p.withTiming(number(interval), number(count)));

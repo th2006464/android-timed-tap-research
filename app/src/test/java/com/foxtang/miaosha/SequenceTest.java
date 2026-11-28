@@ -22,10 +22,11 @@ public final class SequenceTest {
         check(TaskTime.nextBoundary(TaskTime.parse("2026-11-28 23:59:59.999"), 60) == midnight);
         check(TaskTime.nextBoundary(TaskTime.parse("2026-11-29 00:00:00"), 60)
                 == TaskTime.parse("2026-11-29 01:00:00"));
-        TapTask manual = new TapTask(false, "", 100, "", false);
+        TapTask manual = new TapTask(false, "", 100, "30");
         check(manual.firstPress(midnight, true) == midnight + 150);
         check(manual.firstPress(midnight, false) == midnight + 3000);
-        TapTask timed = new TapTask(true, "2026-11-29 00:00:03", 100, "", true);
+        check(manual.stopAt(midnight) == midnight + 30_000);
+        TapTask timed = new TapTask(true, "2026-11-29 00:00:03", 100, "");
         check(timed.firstPress(midnight, true) == midnight + 2900);
         rejects(() -> timed.firstPress(midnight + 2850, true));
         check(TaskTime.stopAfter("", midnight) == 0);
@@ -55,19 +56,19 @@ public final class SequenceTest {
         check(custom.get(1).offset == 350);
         check(custom.get(2).offset == 700);
         check(custom.get(3).offset == 900);
-        TapSequence.Cursor once = new TapSequence.Cursor(custom, false);
+        TapSequence.Cursor once = new TapSequence.Cursor(custom);
         check(once.advance() && once.advance() && once.advance() && !once.advance());
-        TapSequence.Cursor repeating = new TapSequence.Cursor(custom, true);
-        long[] repeatedOffsets = {0, 350, 700, 900, 1100, 1450, 1800, 2000, 2200};
-        for (long offset : repeatedOffsets) {
-            check(repeating.offset() == offset);
-            check(repeating.advance());
-        }
-        TapSequence.Cursor single = new TapSequence.Cursor(
-                TapSequence.plan(Arrays.asList(new TapSequence.Point(1, 1, 0, 0, 100, 1))), true);
+        List<TapSequence.Step> withContinuous = TapSequence.plan(Arrays.asList(
+                new TapSequence.Point(1, 1, 0, 0, 200, 2),
+                new TapSequence.Point(2, 2, 0, 0, 100, 0),
+                new TapSequence.Point(3, 3, 0, 0, 100, 1)));
+        TapSequence.Cursor continuous = new TapSequence.Cursor(withContinuous);
+        check(withContinuous.size() == 3);
+        check(continuous.advance() && continuous.advance());
         for (int i = 0; i < 110; i++) {
-            check(single.offset() == i * 100L);
-            check(single.advance());
+            check(continuous.step().pointIndex == 1);
+            check(continuous.offset() == 400 + i * 100L);
+            check(continuous.advance());
         }
         check(TapSequence.cell(0, 500, 50) == 0);
         check(TapSequence.cell(499.9f, 500, 50) == 49);

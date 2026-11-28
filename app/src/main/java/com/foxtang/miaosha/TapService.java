@@ -103,8 +103,8 @@ public final class TapService extends AccessibilityService {
 
     void startTask(List<TapSequence.Point> points, TapTask task, boolean sidebar) {
         long first = task.firstPress(System.currentTimeMillis(), sidebar);
-        long stop = TaskTime.stopAfter(task.stop, first);
-        arm(points, first, stop, task.repeat);
+        long stop = task.stopAt(first);
+        arm(points, first, stop);
     }
 
     private void startSavedTask() {
@@ -123,7 +123,7 @@ public final class TapService extends AccessibilityService {
         }
     }
 
-    private void arm(List<TapSequence.Point> points, long firstWallTime, long stopTime, boolean repeat) {
+    private void arm(List<TapSequence.Point> points, long firstWallTime, long stopTime) {
         if (isActive()) throw new IllegalStateException("请先取消当前任务");
         if (inFlight) throw new IllegalStateException("请等待上一手势结束");
         Point size = displaySize();
@@ -137,12 +137,12 @@ public final class TapService extends AccessibilityService {
         Point currentDock = clampDock(toolbarParams.x, toolbarParams.y, 3);
         Point dock = clearDock(currentDock, 3, points) ? currentDock : findControlDock(points, size);
         hidePicker();
-        runner.start(steps, firstWallTime, stopTime, repeat, this::dispatch, failure -> {
+        runner.start(steps, firstWallTime, stopTime, this::dispatch, failure -> {
             status = failure == null ? "已完成 · " + steps.size() + " 次点击" : failure;
             updateToolbar();
         });
         if (!isActive()) return;
-        status = (repeat ? "循环 · " : "") + "已安排 · 首击 "
+        status = "已安排 · 首击 "
                 + TaskTime.format(firstWallTime, "MM-dd HH:mm:ss.SSS");
         updateToolbar();
         moveToolbar(dock);

@@ -31,13 +31,13 @@ final class TapRunner {
     private Sink sink;
     private Completion onFinish;
 
-    void start(List<TapSequence.Step> steps, long firstWallTime, long stopTime, boolean repeat,
+    void start(List<TapSequence.Step> steps, long firstWallTime, long stopTime,
                Sink sink, Completion onFinish) {
         if (isActive()) throw new IllegalStateException("已有任务");
         long uptime = SystemClock.uptimeMillis();
         long delay = firstWallTime - System.currentTimeMillis();
         if (delay < 0) throw new IllegalArgumentException("首击时间已过");
-        cursor = new TapSequence.Cursor(steps, repeat);
+        cursor = new TapSequence.Cursor(steps);
         firstUptime = uptime + delay;
         this.firstWallTime = firstWallTime;
         this.stopTime = stopTime;
