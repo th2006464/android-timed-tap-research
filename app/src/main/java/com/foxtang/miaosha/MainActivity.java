@@ -48,7 +48,8 @@ public final class MainActivity extends Activity {
     private String taskName = "";
     private LinearLayout taskList, taskEditor, timedSettings, stopShortcuts;
     private TextView taskModeLabel, stopLabel;
-    private LinearLayout screenOptions, pointPanel;
+    private LinearLayout screenOptions, pointPanel, saveBar;
+    private TextView saveState;
     private String draftTarget, draftAdvance, draftStop;
     private int testScroll, screenScroll;
     private int hitCount;
@@ -75,7 +76,8 @@ public final class MainActivity extends Activity {
             if (!testing) {
                 clock.setText(TaskTime.clockText(now));
                 TapService service = TapService.connected;
-                floatingClock.update(now, service == null ? 0 : service.scheduledFirstPress());
+                floatingClock.update(now, service == null ? 0 : service.scheduledFirstPress(),
+                        service == null ? "" : service.clockStatus());
                 updateFloatingClock();
                 updateStatus();
             }
@@ -152,6 +154,7 @@ public final class MainActivity extends Activity {
 
         FrameLayout content = new FrameLayout(this);
         shell.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
+        if (!testing) addSaveBar(shell);
         scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         content.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
@@ -174,6 +177,19 @@ public final class MainActivity extends Activity {
         ScrollView current = scroll;
         int offset = testing ? testScroll : screenScroll;
         if (offset > 0) current.post(() -> current.scrollTo(0, offset));
+    }
+
+    private void addSaveBar(LinearLayout shell) {
+        saveBar = new LinearLayout(this);
+        saveBar.setGravity(Gravity.CENTER_VERTICAL);
+        saveBar.setPadding(dp(18), dp(5), dp(18), dp(5));
+        saveBar.setBackgroundColor(WHITE);
+        saveBar.setElevation(dp(5));
+        saveState = text("", 14, MUTED);
+        saveState.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        saveBar.addView(saveState, new LinearLayout.LayoutParams(0, -2, 1));
+        saveBar.addView(button("保存任务", true, v -> savePreset()));
+        shell.addView(saveBar);
     }
 
     private void addAccessibilityStatus(LinearLayout shell) {
@@ -256,25 +272,25 @@ public final class MainActivity extends Activity {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
                 updatePreview();
+                updateSaveBar();
             }
             @Override public void afterTextChanged(android.text.Editable e) {}
         };
-        target.addTextChangedListener(watcher);
-        advance.addTextChangedListener(watcher);
-        updatePreview();
-
         stopLabel = text("", 14, MUTED);
         taskEditor.addView(stopLabel);
         stopTime = input(false, draftStop);
         setupTimeInput(stopTime, true);
         taskEditor.addView(stopTime);
+        target.addTextChangedListener(watcher);
+        advance.addTextChangedListener(watcher);
+        stopTime.addTextChangedListener(watcher);
+        updatePreview();
         stopShortcuts = new LinearLayout(this);
         addEqual(stopShortcuts, button("10 秒后", false, v -> setStopShortcut(10)));
         addEqual(stopShortcuts, button("30 秒后", false, v -> setStopShortcut(30)));
         addEqual(stopShortcuts, button("1 分钟后", false, v -> setStopShortcut(60)));
         taskEditor.addView(stopShortcuts);
 
-        taskEditor.addView(button("保存任务", false, v -> savePreset()));
         taskEditor.addView(text("保存后，切到目标 App，用悬浮侧栏启动、暂停或停止。", 13, MUTED));
         status = text("", 15, INK);
         panel.addView(status);
@@ -360,15 +376,30 @@ public final class MainActivity extends Activity {
         taskList.removeAllViews();
         List<String> names = store.presetNames();
         if (names.isEmpty()) taskList.addView(text("尚未保存任务", 14, MUTED));
+        String selectedTask = store.selectedTask();
         for (String name : names) {
             TapTask task = store.loadTask(name);
+            boolean selected = name.equals(selectedTask);
             LinearLayout row = new LinearLayout(this);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            TextView label = text(name + " · " + task.label(), 14, name.equals(taskName) ? BLUE : INK);
-            label.setMaxLines(2);
+            LinearLayout summary = column();
+            TextView label = text(name, 15, selected ? BLUE : INK);
+            label.setMaxLines(1);
             label.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            row.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
-            row.addView(button("加载", name.equals(taskName), v -> selectSavedTask(name)));
+            summary.addView(label);
+            String details = task.label() + " · " + store.loadPreset(name).size() + " 个点";
+            if (task.timed) {
+                try {
+                    long first = task.plannedFirst(System.currentTimeMillis());
+                    details += " · 首击 " + TaskTime.format(first, "HH:mm:ss.SSS");
+                } catch (IllegalArgumentException invalidTime) {
+                    details += " · 待设置时间";
+                }
+            }
+            summary.addView(text(details, 12, MUTED));
+            if (selected) summary.addView(text("当前侧栏任务", 12, BLUE));
+            row.addView(summary, new LinearLayout.LayoutParams(0, -2, 1));
+            row.addView(button("加载", selected, v -> selectSavedTask(name)));
             row.addView(button("删除", false, v -> deleteTask(name)));
             taskList.addView(row);
         }
@@ -376,6 +407,7 @@ public final class MainActivity extends Activity {
         taskEditor.setVisibility(editorVisibility);
         screenOptions.setVisibility(editorVisibility);
         pointPanel.setVisibility(editorVisibility);
+        saveBar.setVisibility(editorVisibility);
         timedSettings.setVisibility(taskMode == 1 ? View.VISIBLE : View.GONE);
         stopLabel.setText(taskMode == 1 ? "自动停止时间（快捷项从计划首击算起）" : "运行时长（秒，可留空）");
         stopShortcuts.setVisibility(taskMode == 1 ? View.VISIBLE : View.GONE);
@@ -386,6 +418,7 @@ public final class MainActivity extends Activity {
         stopTime.setSingleLine(true);
         taskModeLabel.setText((taskName.isEmpty() ? "新任务" : taskName)
                 + (taskMode == 1 ? " · 定时开始" : " · 手动运行"));
+        updateSaveBar();
     }
 
     private void deleteTask(String name) {
@@ -420,22 +453,34 @@ public final class MainActivity extends Activity {
         openPointTools();
     }
 
-    private TapTask readTask() {
+    private TapTask taskFromFields() {
         boolean timed = taskMode == 1;
         int lead = timed ? number(advance) : store.advance();
         String targetText = timed ? TaskTime.normalizeTime(value(target)) : "";
         String stop = value(stopTime);
-        if (timed) {
-            target.setText(targetText);
-            if (!stop.isEmpty()) {
-                stop = TaskTime.normalizeTime(stop);
-                stopTime.setText(stop);
+        if (timed && !stop.isEmpty()) stop = TaskTime.normalizeTime(stop);
+        return new TapTask(timed, targetText, lead, stop);
+    }
+
+    private void updateSaveBar() {
+        if (testing || taskMode < 0 || stopTime == null) return;
+        boolean dirty = taskName.isEmpty() || !store.hasSavedPoints(taskName, points);
+        if (!dirty) {
+            TapTask saved = store.loadTask(taskName);
+            try {
+                TapTask draft = taskFromFields();
+                dirty = saved.timed != draft.timed || !saved.stop.equals(draft.stop)
+                        || (draft.timed && (saved.advance != draft.advance
+                                || !saved.target.equals(draft.target)));
+            } catch (IllegalArgumentException invalidInput) {
+                dirty = true;
             }
         }
-        TapTask task = new TapTask(timed, targetText, lead, stop);
-        long first = timed ? task.plannedFirst(System.currentTimeMillis()) : 0;
-        task.stopAt(first);
-        return task;
+        String state = taskName.isEmpty() ? "新任务 · 未保存" : dirty ? "未保存的改动" : "已保存";
+        if (!android.text.TextUtils.equals(saveState.getText(), state)) {
+            saveState.setText(state);
+            saveState.setTextColor(dirty ? 0xffa04a18 : 0xff176744);
+        }
     }
 
     private void savePreset() {
@@ -446,7 +491,13 @@ public final class MainActivity extends Activity {
         }
         TapTask task;
         try {
-            task = readTask();
+            task = taskFromFields();
+            long first = task.timed ? task.plannedFirst(System.currentTimeMillis()) : 0;
+            task.stopAt(first);
+            if (task.timed) {
+                target.setText(task.target);
+                stopTime.setText(task.stop);
+            }
         } catch (IllegalArgumentException error) {
             toast(error.getMessage());
             return;
@@ -605,6 +656,7 @@ public final class MainActivity extends Activity {
     }
 
     private void refreshPoints() {
+        updateSaveBar();
         rows.removeAllViews();
         if (points.isEmpty()) {
             rows.addView(text("使用悬浮工具添加第一个点", 14, MUTED));

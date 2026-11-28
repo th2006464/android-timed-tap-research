@@ -1,6 +1,36 @@
-# Android 精准时间显示与定时点击研究
+# 秒杀助手
 
-2026-11-28。范围为用户提供的两个 APK 的工程分析。结论来自 REA 的 JADX 0.7.1 静态观测及注明的补充工具。证据编号对应 [REA 证据索引](evidence/rea-index.json)。正式版 APK 可从 [GitHub Releases](https://github.com/th2006464/android-timed-tap-research/releases) 下载。实现、使用和发布流程见 [秒杀助手](app/README.md)。
+Android 7.0 及以上的屏幕点位工具。支持保存手动或定时任务、拖动悬浮点、从悬浮侧栏控制任务，以及在测试网格查看实际点击时间。
+
+## 发布基线
+
+**v0.15.0** 是本项目的发布基线（2026-11-28）。以 `main` 上的附注标签 `v0.15.0` 固定源代码，GitHub Release 提供同一提交构建的正式签名 APK 及 SHA-256 文件。 [下载和发布说明](https://github.com/th2006464/android-timed-tap-research/releases/tag/v0.15.0)
+
+- **编辑任务**。创建或加载后显示点位面板。底部固定显示保存入口与未保存状态。
+- **查找任务**。已保存任务显示类型、点位数和定时首击，并标明侧栏会启动的任务。
+- **执行任务**。从侧栏启动、暂停和停止。浮钟显示首击、等待倒计时及运行或暂停状态。
+- **验证点击**。测试网格记录累计次数与实际收到的点击时间，可用于比较计划首击和到达时间。
+
+安装、无障碍设置、使用、构建及签名发布流程见 [应用说明](app/README.md)。
+
+### Git 版本记录
+
+`main` 保留从研究文档到应用发布的完整提交历史。所有历史发布保留原有 `v0.x.0` 标签，以 `v0.15.0` 复现本基线。后续变更从 `main` 开分支，验收后更新应用版本、保留新提交和标签，并发布到 Releases。已发布标签用于定位对应代码和 APK。 [提交历史](https://github.com/th2006464/android-timed-tap-research/commits/main/) · [历史版本](https://github.com/th2006464/android-timed-tap-research/releases)
+
+```sh
+git fetch origin --tags
+git switch --detach v0.15.0
+git show v0.15.0
+git log --oneline --decorate v0.15.0
+scripts/test.sh
+scripts/build-apk.sh
+```
+
+正式版发布脚本会校验固定的证书指纹。仓库保存公开指纹，正式签名文件由发布者单独保管。 [证书指纹](app/release-cert.sha256)
+
+## APK 工程研究
+
+2026-11-28。以下记录用户提供的两个 APK 的工程分析。结论来自 REA 的 JADX 0.7.1 静态观测及注明的补充工具。证据编号对应 [REA 证据索引](evidence/rea-index.json)。
 
 | 样本 | 包名 | 版本 | min / target SDK |
 |---|---|---|---|

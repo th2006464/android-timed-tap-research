@@ -53,7 +53,7 @@ public final class TapService extends AccessibilityService {
         @Override public void run() {
             if (floatingClock == null || appForeground) return;
             long now = System.currentTimeMillis();
-            floatingClock.update(now, scheduledFirstPress);
+            floatingClock.update(now, scheduledFirstPress, clockStatus());
             clockHandler.postDelayed(this, 100 - now % 100);
         }
     };
@@ -118,6 +118,14 @@ public final class TapService extends AccessibilityService {
 
     long scheduledFirstPress() {
         return scheduledFirstPress;
+    }
+
+    String clockStatus() {
+        if (!runner.isActive()) return "";
+        if (runner.isPaused()) return "已暂停";
+        if (firstGestureSent) return "运行中";
+        if (scheduledFirstPress == 0) return "待执行";
+        return "待执行 " + TaskTime.countdown(runner.remainingBeforeFirst());
     }
 
     private void arm(List<TapSequence.Point> points, long firstWallTime, long stopTime, boolean timed) {

@@ -90,6 +90,16 @@ final class TaskTime {
         return (first < now ? "前一日 " : "次日 ") + time;
     }
 
+    static String countdown(long remainingMillis) {
+        long millis = Math.max(0, remainingMillis);
+        long seconds = millis / 1000 + (millis % 1000 == 0 ? 0 : 1);
+        if (seconds >= 3600) {
+            return String.format(Locale.US, "%02d:%02d:%02d",
+                    seconds / 3600, seconds / 60 % 60, seconds % 60);
+        }
+        return String.format(Locale.US, "%02d:%02d", seconds / 60, seconds % 60);
+    }
+
     static String clockText(long time) {
         return format(time, "HH:mm:ss") + "." + ((time % 1000 + 1000) % 1000 / 100);
     }

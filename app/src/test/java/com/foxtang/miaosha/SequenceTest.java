@@ -8,6 +8,10 @@ public final class SequenceTest {
     public static void main(String[] args) {
         check(TaskTime.clockText(TaskTime.parse("2026-11-28 18:10:00.999")).equals("18:10:00.9"));
         check(TaskTime.clockText(TaskTime.parse("2026-11-28 18:10:01")).equals("18:10:01.0"));
+        check(TaskTime.countdown(1).equals("00:01"));
+        check(TaskTime.countdown(60_001).equals("01:01"));
+        check(TaskTime.countdown(3_600_000).equals("01:00:00"));
+        check(TaskTime.countdown(-10).equals("00:00"));
         check(TapSequence.firstPress(36_000_000, 100) == 35_999_900);
         rejects(() -> TapSequence.firstPress(36_000_000, 150));
         rejects(() -> TapSequence.firstPress(36_000_000, -100));

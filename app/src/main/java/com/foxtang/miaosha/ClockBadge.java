@@ -21,23 +21,22 @@ final class ClockBadge extends TextView {
         background.setCornerRadius(dp(10));
         background.setColor(0xd018283a);
         setBackground(background);
-        update(System.currentTimeMillis(), 0);
+        update(System.currentTimeMillis(), 0, "");
     }
 
-    void update(long time, long firstPress) {
+    void update(long time, long firstPress, String status) {
         String now = TaskTime.clockText(time);
         if (scheduledFirst != firstPress) {
             scheduledFirst = firstPress;
             scheduledLine = firstPress == 0 ? "" : "首击 " + TaskTime.format(firstPress, "HH:mm:ss.SSS");
         }
-        if (scheduledLine.isEmpty()) {
-            setText(now);
-            return;
+        SpannableStringBuilder lines = new SpannableStringBuilder(now);
+        if (!scheduledLine.isEmpty()) lines.append('\n').append(scheduledLine);
+        if (!status.isEmpty()) lines.append('\n').append(status);
+        if (lines.length() > now.length()) {
+            lines.setSpan(new RelativeSizeSpan(.85f), now.length() + 1, lines.length(),
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
-        SpannableStringBuilder lines = new SpannableStringBuilder(now)
-                .append('\n').append(scheduledLine);
-        lines.setSpan(new RelativeSizeSpan(.85f), now.length() + 1, lines.length(),
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         setText(lines);
     }
 

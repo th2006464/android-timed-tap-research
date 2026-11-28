@@ -106,6 +106,10 @@ final class PointStore {
         return loadPoints(PRESET_PREFIX + name);
     }
 
+    boolean hasSavedPoints(String name, List<TapSequence.Point> points) {
+        return encodePoints(points).equals(prefs.getString(PRESET_PREFIX + name, null));
+    }
+
     void watchScreenPoints(SharedPreferences.OnSharedPreferenceChangeListener listener) {
         prefs.registerOnSharedPreferenceChangeListener(listener);
     }

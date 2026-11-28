@@ -55,6 +55,10 @@ final class TapRunner {
         return firstWallTime;
     }
 
+    long remainingBeforeFirst() {
+        return Math.max(0, firstUptime - SystemClock.uptimeMillis());
+    }
+
     boolean isPaused() {
         return pausedAt >= 0;
     }
