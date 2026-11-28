@@ -30,6 +30,11 @@ final class TaskTime {
         return stop;
     }
 
+    static String stopShortcut(long firstPress, int seconds) {
+        long stop = firstPress + seconds * 1000L;
+        return format(stop, stop % 1000 == 0 ? "yyyy-MM-dd HH:mm:ss" : "yyyy-MM-dd HH:mm:ss.SSS");
+    }
+
     static long nextBoundary(long now, int minutes) {
         Calendar time = Calendar.getInstance();
         time.setTimeInMillis(now);

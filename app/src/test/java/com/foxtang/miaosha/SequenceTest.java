@@ -29,6 +29,10 @@ public final class SequenceTest {
         TapTask timed = new TapTask(true, "2026-11-29 00:00:03", 100, "");
         check(timed.firstPress(midnight, true) == midnight + 2900);
         rejects(() -> timed.firstPress(midnight + 2850, true));
+        long earlyFirst = TapSequence.firstPress(midnight, 100);
+        check(TaskTime.stopShortcut(earlyFirst, 10).equals("2026-11-29 00:00:09.900"));
+        check(TaskTime.stopShortcut(midnight, 30).equals("2026-11-29 00:00:30"));
+        check(TaskTime.parse(TaskTime.stopShortcut(earlyFirst, 60)) == earlyFirst + 60_000);
         check(TaskTime.stopAfter("", midnight) == 0);
         check(TaskTime.stopAfter("2026-11-29 00:00:00.100", midnight) == midnight + 100);
         rejects(() -> TaskTime.stopAfter("2026-11-29 00:00:00", midnight));

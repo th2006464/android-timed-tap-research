@@ -45,7 +45,7 @@ public final class MainActivity extends Activity {
     private boolean accessibilityEnabled;
     private int taskMode = -1;
     private String taskName = "";
-    private LinearLayout taskList, taskEditor, timedSettings;
+    private LinearLayout taskList, taskEditor, timedSettings, stopShortcuts;
     private TextView taskModeLabel, manualHelp, stopLabel;
     private String draftTarget, draftAdvance, draftStop;
     private int testScroll, screenScroll;
@@ -275,6 +275,11 @@ public final class MainActivity extends Activity {
         stopTime.setSingleLine(true);
         stopTime.setHint("年-月-日 时:分:秒");
         taskEditor.addView(stopTime);
+        stopShortcuts = new LinearLayout(this);
+        addEqual(stopShortcuts, button("10 秒后", false, v -> setStopShortcut(10)));
+        addEqual(stopShortcuts, button("30 秒后", false, v -> setStopShortcut(30)));
+        addEqual(stopShortcuts, button("1 分钟后", false, v -> setStopShortcut(60)));
+        taskEditor.addView(stopShortcuts);
 
         LinearLayout controls = new LinearLayout(this);
         addEqual(controls, button("开始", true, v -> start()));
@@ -377,7 +382,8 @@ public final class MainActivity extends Activity {
         taskEditor.setVisibility(taskMode < 0 ? View.GONE : View.VISIBLE);
         timedSettings.setVisibility(taskMode == 1 ? View.VISIBLE : View.GONE);
         manualHelp.setVisibility(taskMode == 0 ? View.VISIBLE : View.GONE);
-        stopLabel.setText(taskMode == 1 ? "自动停止时间（可选）" : "运行时长（秒，可留空）");
+        stopLabel.setText(taskMode == 1 ? "自动停止时间（快捷项从计划首击算起）" : "运行时长（秒，可留空）");
+        stopShortcuts.setVisibility(taskMode == 1 ? View.VISIBLE : View.GONE);
         stopTime.setInputType(taskMode == 1
                 ? InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
                 : InputType.TYPE_CLASS_NUMBER);
@@ -555,10 +561,22 @@ public final class MainActivity extends Activity {
 
     private void updatePreview() {
         try {
-            long first = TapSequence.firstPress(TaskTime.parse(value(target)), number(advance));
+            long first = plannedFirst();
             preview.setText("计划首击  " + TaskTime.format(first, "MM-dd HH:mm:ss.SSS"));
         } catch (IllegalArgumentException e) {
             preview.setText("请填写有效时间和提前量");
+        }
+    }
+
+    private long plannedFirst() {
+        return TapSequence.firstPress(TaskTime.parse(value(target)), number(advance));
+    }
+
+    private void setStopShortcut(int seconds) {
+        try {
+            stopTime.setText(TaskTime.stopShortcut(plannedFirst(), seconds));
+        } catch (IllegalArgumentException invalidStart) {
+            toast("请先填写有效的目标时间和提前量");
         }
     }
 
