@@ -10,10 +10,14 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
+import android.graphics.Rect;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
 import android.os.PowerManager;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityEvent;
 import android.widget.Button;
@@ -28,7 +32,11 @@ public final class TapService extends AccessibilityService {
     private String status = "等待任务";
     private boolean inFlight;
     private WindowManager windows;
-    private View toolbar;
+    private LinearLayout toolbar;
+    private LinearLayout editingControls;
+    private LinearLayout runningControls;
+    private WindowManager.LayoutParams toolbarParams;
+    private Button pauseButton;
     private View picker;
     private PointMarkers markers;
     private PointStore store;
@@ -61,10 +69,15 @@ public final class TapService extends AccessibilityService {
     @Override public void onConfigurationChanged(Configuration config) {
         super.onConfigurationChanged(config);
         refreshMarkers();
+        if (!isActive()) updateToolbar();
     }
 
     boolean isActive() {
         return runner.isActive();
+    }
+
+    boolean isPaused() {
+        return runner.isPaused();
     }
 
     String status() {
@@ -75,7 +88,7 @@ public final class TapService extends AccessibilityService {
         runner.cancel();
     }
 
-    void arm(List<TapSequence.Point> points, long firstWallTime) {
+    void arm(List<TapSequence.Point> points, long firstWallTime, boolean repeat) {
         if (isActive()) throw new IllegalStateException("请先取消当前任务");
         if (inFlight) throw new IllegalStateException("请等待上一手势结束");
         Point size = displaySize();
@@ -85,12 +98,25 @@ public final class TapService extends AccessibilityService {
             }
         }
         List<TapSequence.Step> steps = TapSequence.plan(points);
-        showMarkers();
-        runner.start(steps, firstWallTime, this::dispatch, failure ->
-                status = failure == null ? "已完成 · " + steps.size() + " 次点击" : failure);
+        Point dock = findControlDock(points, size);
+        showToolbar();
         hidePicker();
-        hideToolbar();
-        status = "已安排 · 首击 " + TaskTime.format(firstWallTime, "MM-dd HH:mm:ss.SSS");
+        runner.start(steps, firstWallTime, repeat, this::dispatch, failure -> {
+            status = failure == null ? "已完成 · " + steps.size() + " 次点击" : failure;
+            updateToolbar();
+        });
+        status = (repeat ? "循环 · " : "") + "已安排 · 首击 "
+                + TaskTime.format(firstWallTime, "MM-dd HH:mm:ss.SSS");
+        updateToolbar();
+        moveToolbar(dock);
+    }
+
+    private boolean coversTap(TapSequence.Point target) {
+        if (toolbar == null) return false;
+        int[] location = new int[2];
+        toolbar.getLocationOnScreen(location);
+        return new Rect(location[0], location[1], location[0] + toolbar.getWidth(),
+                location[1] + toolbar.getHeight()).contains(target.x, target.y);
     }
 
     private void dispatch(TapSequence.Step step, long plannedUptime, TapRunner.Completion callback) {
@@ -98,6 +124,10 @@ public final class TapService extends AccessibilityService {
         TapSequence.Point target = step.point;
         if (current.x != target.width || current.y != target.height) {
             callback.done("屏幕方向或尺寸已变化，任务已停止");
+            return;
+        }
+        if (coversTap(target)) {
+            callback.done("侧栏遮住了点位，任务已停止");
             return;
         }
         PowerManager power = (PowerManager) getSystemService(POWER_SERVICE);
@@ -121,7 +151,12 @@ public final class TapService extends AccessibilityService {
 
                 @Override public void onCancelled(GestureDescription description) {
                     inFlight = false;
-                    callback.done("手势被系统或其他触摸取消");
+                    if (runner.isActive() && !runner.isPaused()) {
+                        runner.pause();
+                        status = "手势中断 · 已暂停";
+                        updateToolbar();
+                    }
+                    callback.done(TapRunner.INTERRUPTED);
                 }
             }, null);
         } catch (RuntimeException failure) {
@@ -134,44 +169,149 @@ public final class TapService extends AccessibilityService {
         }
     }
 
+    private static final int BAR_WIDTH = 66;
+    private static final int BUTTON_HEIGHT = 44;
+
     void showToolbar() {
-        if (isActive()) throw new IllegalStateException("请先取消当前任务");
         showMarkers();
         if (toolbar != null) return;
-        LinearLayout bar = new LinearLayout(this);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(6), 0, dp(6), 0);
-        bar.setBackgroundColor(0xff18283a);
-        Button select = new Button(this);
-        select.setText("添加点击点");
-        select.setOnClickListener(v -> showPicker());
-        bar.addView(select);
-        Button close = new Button(this);
-        close.setText("隐藏");
-        close.setOnClickListener(v -> hideOverlays());
-        bar.addView(close);
-        WindowManager.LayoutParams p = params(-2, -2);
-        p.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        LinearLayout bar = verticalBar();
+        editingControls = verticalBar();
+        editingControls.addView(sideButton("＋ 加点", v -> showPicker(), false));
+        editingControls.addView(sideButton("− 删末点", v -> deleteLastPoint(), false));
+        editingControls.addView(sideButton("隐藏", v -> hideOverlays(), false));
+        bar.addView(editingControls);
+
+        runningControls = verticalBar();
+        pauseButton = sideButton("暂停", v -> togglePause(), true);
+        runningControls.addView(pauseButton);
+        runningControls.addView(sideButton("停止", v -> cancel(), true));
+        bar.addView(runningControls);
+
+        Point size = displaySize();
+        Point idleDock = new Point(size.x - dp(BAR_WIDTH), (size.y - dp(3 * BUTTON_HEIGHT)) / 2);
+        WindowManager.LayoutParams p = params(dp(BAR_WIDTH), -2);
+        p.gravity = Gravity.TOP | Gravity.LEFT;
+        p.x = idleDock.x;
+        p.y = idleDock.y;
+        p.setTitle("秒杀助手侧栏");
+        if (Build.VERSION.SDK_INT >= 30) p.setFitInsetsTypes(0);
         windows.addView(bar, p);
         toolbar = bar;
+        toolbarParams = p;
+        updateToolbar();
+    }
+
+    private void updateToolbar() {
+        if (toolbar == null) return;
+        editingControls.setVisibility(isActive() ? View.GONE : View.VISIBLE);
+        runningControls.setVisibility(isActive() ? View.VISIBLE : View.GONE);
+        pauseButton.setText(runner.isPaused() ? "继续" : "暂停");
+        if (isActive()) {
+            toolbarParams.flags |= WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
+            windows.updateViewLayout(toolbar, toolbarParams);
+        } else {
+            toolbarParams.flags &= ~WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
+        }
+        if (!isActive()) {
+            Point size = displaySize();
+            moveToolbar(new Point(size.x - dp(BAR_WIDTH), (size.y - dp(3 * BUTTON_HEIGHT)) / 2));
+        }
+    }
+
+    void togglePause() {
+        if (!isActive()) return;
+        if (runner.isPaused()) {
+            runner.resume();
+            status = "已继续";
+        } else {
+            runner.pause();
+            status = "已暂停";
+        }
+        updateToolbar();
+    }
+
+    private LinearLayout verticalBar() {
+        LinearLayout view = new LinearLayout(this);
+        view.setOrientation(LinearLayout.VERTICAL);
+        return view;
+    }
+
+    private Button sideButton(String text, View.OnClickListener listener, boolean onTouchDown) {
+        Button button = new Button(this);
+        button.setText(text);
+        button.setTextColor(0xffffffff);
+        button.setTextSize(13);
+        button.setPadding(dp(2), 0, dp(2), 0);
+        button.setMinWidth(0);
+        button.setMinHeight(0);
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(0x8a18283a);
+        background.setCornerRadius(dp(9));
+        background.setStroke(dp(1), 0x66ffffff);
+        button.setBackground(background);
+        button.setLayoutParams(new LinearLayout.LayoutParams(dp(BAR_WIDTH), dp(BUTTON_HEIGHT)));
+        button.setOnClickListener(listener);
+        if (onTouchDown) {
+            button.setOnTouchListener((v, event) -> {
+                if (event.getActionMasked() == MotionEvent.ACTION_DOWN) v.performClick();
+                return true;
+            });
+        }
+        return button;
+    }
+
+    private Point findControlDock(List<TapSequence.Point> points, Point size) {
+        int width = dp(BAR_WIDTH), height = dp(2 * BUTTON_HEIGHT);
+        int margin = dp(34), stride = dp(12);
+        int center = (size.y - height) / 2;
+        for (int x = size.x - width; x >= 0; x = x == 0 ? -1 : Math.max(0, x - stride)) {
+            for (int delta = 0; delta <= size.y / 2; delta += stride) {
+                for (int y : new int[] {center - delta, center + delta}) {
+                    if (y < margin || y + height > size.y - margin) continue;
+                    Rect rect = new Rect(x - dp(6), y - dp(6), x + width + dp(6), y + height + dp(6));
+                    boolean clear = true;
+                    for (TapSequence.Point point : points) {
+                        if (rect.contains(point.x, point.y)) {
+                            clear = false;
+                            break;
+                        }
+                    }
+                    if (clear) return new Point(x, y);
+                }
+            }
+        }
+        throw new IllegalArgumentException("屏幕没有可用的侧栏位置，请调整点击点");
+    }
+
+    private void moveToolbar(Point dock) {
+        toolbarParams.x = dock.x;
+        toolbarParams.y = dock.y;
+        windows.updateViewLayout(toolbar, toolbarParams);
+    }
+
+    private void deleteLastPoint() {
+        if (isActive()) return;
+        List<TapSequence.Point> points = store.load(false);
+        if (points.isEmpty()) return;
+        points.remove(points.size() - 1);
+        store.save(false, points);
+        refreshMarkers();
     }
 
     private void showPicker() {
         if (picker != null || isActive()) return;
         FrameLayout overlay = new FrameLayout(this);
-        overlay.setBackgroundColor(0x22152230);
-        Button close = new Button(this);
-        close.setText("完成选点");
-        close.setOnClickListener(v -> hidePicker());
-        overlay.addView(close, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.RIGHT));
-        Toast.makeText(this, "轻触屏幕添加点，结束后点「完成选点」", Toast.LENGTH_SHORT).show();
-        overlay.setOnTouchListener((v, event) -> {
-            if (event.getActionMasked() == MotionEvent.ACTION_UP) record(event);
-            return true;
-        });
+        LinearLayout controls = new LinearLayout(this);
+        controls.addView(sideButton("撤销末点", v -> deleteLastPoint(), false));
+        controls.addView(sideButton("完成选点", v -> hidePicker(), false));
+        overlay.addView(controls, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.RIGHT));
+        Toast.makeText(this, "轻触加点，拖动编号移动点位", Toast.LENGTH_SHORT).show();
+        overlay.setOnTouchListener(new PointEditor());
         WindowManager.LayoutParams p = params(-1, -1);
         windows.addView(overlay, p);
         picker = overlay;
+        toolbar.setVisibility(View.INVISIBLE);
     }
 
     private void showMarkers() {
@@ -221,9 +361,9 @@ public final class TapService extends AccessibilityService {
                 if (point.width != size.x || point.height != size.y) continue;
                 float x = point.x - location[0];
                 float y = point.y - location[1];
-                paint.setColor(0xfff0f7ff);
+                paint.setColor(0xbaf0f7ff);
                 canvas.drawCircle(x, y, dp(16), paint);
-                paint.setColor(0xee2444a8);
+                paint.setColor(0x802444a8);
                 canvas.drawCircle(x, y, dp(14), paint);
                 paint.setColor(0xffffffff);
                 canvas.drawText(String.valueOf(i + 1), x, y - (paint.ascent() + paint.descent()) / 2, paint);
@@ -231,17 +371,75 @@ public final class TapService extends AccessibilityService {
         }
     }
 
-    private void record(MotionEvent event) {
-        Point size = displaySize();
-        List<TapSequence.Point> points = store.load(false);
+    private final class PointEditor implements View.OnTouchListener {
+        private final int slop = ViewConfiguration.get(TapService.this).getScaledTouchSlop();
+        private List<TapSequence.Point> points;
+        private TapSequence.Point original;
+        private Point size;
+        private int selected, startX, startY;
+        private boolean moved;
+
+        @Override public boolean onTouch(View view, MotionEvent event) {
+            int x = Math.round(event.getRawX());
+            int y = Math.round(event.getRawY());
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    size = displaySize();
+                    points = store.load(false);
+                    selected = TapSequence.findPoint(points, x, y, dp(20), size.x, size.y);
+                    original = selected < 0 ? null : points.get(selected);
+                    startX = x;
+                    startY = y;
+                    moved = false;
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    previewMove(x, y);
+                    break;
+                case MotionEvent.ACTION_UP:
+                    previewMove(x, y);
+                    if (points != null && selected >= 0 && moved) {
+                        store.save(false, points);
+                    } else if (points != null && selected < 0 && !moved) {
+                        addPoint(points, x, y, size);
+                    }
+                    clearPreview();
+                    break;
+                case MotionEvent.ACTION_POINTER_DOWN:
+                case MotionEvent.ACTION_CANCEL:
+                    clearPreview();
+                    break;
+                default:
+                    break;
+            }
+            return true;
+        }
+
+        private void previewMove(int x, int y) {
+            if (points == null) return;
+            int dx = x - startX, dy = y - startY;
+            moved |= Math.abs(dx) > slop || Math.abs(dy) > slop;
+            if (!moved || original == null) return;
+            int targetX = Math.max(0, Math.min(size.x - 1, original.x + dx));
+            int targetY = Math.max(0, Math.min(size.y - 1, original.y + dy));
+            points.set(selected, original.at(targetX, targetY));
+            markers.points = points;
+            markers.invalidate();
+        }
+
+        private void clearPreview() {
+            points = null;
+            original = null;
+            refreshMarkers();
+        }
+    }
+
+    private void addPoint(List<TapSequence.Point> points, int x, int y, Point size) {
         try {
             if (points.size() >= TapSequence.MAX_POINTS) {
                 throw new IllegalArgumentException("已达到 30 个点击点上限");
             }
-            points.add(new TapSequence.Point((int) event.getRawX(), (int) event.getRawY(),
-                    size.x, size.y, PointStore.DEFAULT_INTERVAL, 1));
+            points.add(new TapSequence.Point(x, y, size.x, size.y, PointStore.DEFAULT_INTERVAL, 1));
             store.save(false, points);
-            refreshMarkers();
         } catch (IllegalArgumentException e) {
             Toast.makeText(this, e.getMessage(), Toast.LENGTH_SHORT).show();
         }
@@ -264,12 +462,14 @@ public final class TapService extends AccessibilityService {
         if (toolbar == null) return;
         windows.removeView(toolbar);
         toolbar = null;
+        toolbarParams = null;
     }
 
     private void hidePicker() {
         if (picker == null) return;
         windows.removeView(picker);
         picker = null;
+        if (toolbar != null) toolbar.setVisibility(View.VISIBLE);
     }
 
     private int dp(int value) {

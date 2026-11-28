@@ -8,7 +8,8 @@ import java.util.List;
 final class TapRunner {
     static final int MAX_LATENESS_MS = 500;
     private static final int GESTURE_TIMEOUT_MS = 2000;
-    static final String CANCELLED = "已取消";
+    static final String CANCELLED = "已停止";
+    static final String INTERRUPTED = "手势被系统或其他触摸取消";
 
     interface Completion {
         void done(String failure);
@@ -19,79 +20,96 @@ final class TapRunner {
     }
 
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private boolean active;
-    private List<TapSequence.Step> steps;
+    private final Runnable nextDispatch = this::dispatch;
+    private TapSequence.Cursor cursor;
     private long firstUptime;
     private long firstWallTime;
-    private int index;
+    private long pausedAt = -1;
+    private Runnable pendingTimeout;
     private Sink sink;
     private Completion onFinish;
 
-    void start(List<TapSequence.Step> steps, long firstWallTime, Sink sink, Completion onFinish) {
-        if (active) throw new IllegalStateException("已有任务");
+    void start(List<TapSequence.Step> steps, long firstWallTime, boolean repeat,
+               Sink sink, Completion onFinish) {
+        if (isActive()) throw new IllegalStateException("已有任务");
         long uptime = SystemClock.uptimeMillis();
         long delay = firstWallTime - System.currentTimeMillis();
         if (delay < 0) throw new IllegalArgumentException("首击时间已过");
-        this.steps = steps;
-        this.firstUptime = uptime + delay;
+        cursor = new TapSequence.Cursor(steps, repeat);
+        firstUptime = uptime + delay;
         this.firstWallTime = firstWallTime;
         this.sink = sink;
         this.onFinish = onFinish;
-        index = 0;
-        active = true;
         schedule();
     }
 
     boolean isActive() {
-        return active;
+        return cursor != null;
+    }
+
+    boolean isPaused() {
+        return pausedAt >= 0;
+    }
+
+    void pause() {
+        if (!isActive() || isPaused()) return;
+        pausedAt = SystemClock.uptimeMillis();
+        handler.removeCallbacks(nextDispatch);
+    }
+
+    void resume() {
+        if (!isPaused()) return;
+        long now = SystemClock.uptimeMillis();
+        firstUptime += now - pausedAt;
+        firstWallTime = System.currentTimeMillis() + firstUptime - now;
+        pausedAt = -1;
+        schedule();
     }
 
     void cancel() {
-        if (active) finish(CANCELLED);
+        if (isActive()) finish(CANCELLED);
     }
 
     private void schedule() {
-        handler.postAtTime(this::dispatch, firstUptime + steps.get(index).offset);
+        if (isPaused() || pendingTimeout != null) return;
+        handler.postAtTime(nextDispatch, firstUptime + cursor.offset());
     }
 
     private void dispatch() {
-        if (!active) return;
-        TapSequence.Step step = steps.get(index);
-        long due = firstUptime + step.offset;
-        long wallDifference = System.currentTimeMillis() - (firstWallTime + step.offset);
+        if (!isActive() || isPaused()) return;
+        long offset = cursor.offset();
+        long due = firstUptime + offset;
+        long wallDifference = System.currentTimeMillis() - (firstWallTime + offset);
         if (SystemClock.uptimeMillis() - due > MAX_LATENESS_MS
                 || wallDifference > MAX_LATENESS_MS || wallDifference < -MAX_LATENESS_MS) {
             finish("时钟发生变化、设备休眠或调度超时，任务已停止");
             return;
         }
-        int currentIndex = index;
-        Completion currentRun = onFinish;
         Runnable timeout = () -> finish("触摸手势回调超时");
+        pendingTimeout = timeout;
         handler.postDelayed(timeout, GESTURE_TIMEOUT_MS);
         try {
-            sink.tap(step, due, failure -> {
-                if (!active || currentRun != onFinish || currentIndex != index) return;
+            sink.tap(cursor.step(), due, failure -> {
+                if (pendingTimeout != timeout) return;
                 handler.removeCallbacks(timeout);
-                if (failure != null) {
-                    finish(failure);
-                } else if (++index == steps.size()) {
-                    finish(null);
-                } else {
-                    schedule();
-                }
+                pendingTimeout = null;
+                if (isPaused() && INTERRUPTED.equals(failure)) return;
+                if (failure != null || !cursor.advance()) finish(failure);
+                else schedule();
             });
         } catch (RuntimeException failure) {
-            if (active && currentRun == onFinish) finish("无法执行点击");
+            if (pendingTimeout == timeout) finish("无法执行点击");
         }
     }
 
     private void finish(String failure) {
         handler.removeCallbacksAndMessages(null);
         Completion callback = onFinish;
-        active = false;
+        cursor = null;
+        pausedAt = -1;
+        pendingTimeout = null;
         sink = null;
         onFinish = null;
-        steps = null;
         callback.done(failure);
     }
 }

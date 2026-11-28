@@ -37,9 +37,27 @@ public final class SequenceTest {
         List<TapSequence.Step> custom = TapSequence.plan(Arrays.asList(
             new TapSequence.Point(2, 5, 0, 0, 350, 2),
             new TapSequence.Point(7, 6, 0, 0, 200, 2)));
+        TapSequence.Point moved = custom.get(0).point.at(7, 9);
+        check(moved.x == 7 && moved.y == 9 && moved.count == 2 && moved.interval == 350);
+        check(TapSequence.findPoint(Arrays.asList(moved, custom.get(2).point), 7, 8, 2, 0, 0) == 0);
+        check(TapSequence.findPoint(Arrays.asList(moved), 0, 0, 2, 0, 0) == -1);
         check(custom.get(1).offset == 350);
         check(custom.get(2).offset == 700);
         check(custom.get(3).offset == 900);
+        TapSequence.Cursor once = new TapSequence.Cursor(custom, false);
+        check(once.advance() && once.advance() && once.advance() && !once.advance());
+        TapSequence.Cursor repeating = new TapSequence.Cursor(custom, true);
+        long[] repeatedOffsets = {0, 350, 700, 900, 1100, 1450, 1800, 2000, 2200};
+        for (long offset : repeatedOffsets) {
+            check(repeating.offset() == offset);
+            check(repeating.advance());
+        }
+        TapSequence.Cursor single = new TapSequence.Cursor(
+                TapSequence.plan(Arrays.asList(new TapSequence.Point(1, 1, 0, 0, 100, 1))), true);
+        for (int i = 0; i < 110; i++) {
+            check(single.offset() == i * 100L);
+            check(single.advance());
+        }
         check(TapSequence.cell(0, 500, 50) == 0);
         check(TapSequence.cell(499.9f, 500, 50) == 49);
         check(TapSequence.cell(999.9f, 1000, 100) == 99);

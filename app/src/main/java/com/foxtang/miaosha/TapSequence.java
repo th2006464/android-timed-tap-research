@@ -28,6 +28,10 @@ final class TapSequence {
             this.count = count;
         }
 
+        Point at(int x, int y) {
+            return new Point(x, y, width, height, interval, count);
+        }
+
         Point withTiming(int interval, int count) {
             return new Point(x, y, width, height, interval, count);
         }
@@ -42,6 +46,37 @@ final class TapSequence {
             this.point = point;
             this.pointIndex = pointIndex;
             this.offset = offset;
+        }
+    }
+
+    static final class Cursor {
+        private final List<Step> steps;
+        private final boolean repeat;
+        private final long cycleLength;
+        private int index;
+        private long cycleOffset;
+
+        Cursor(List<Step> steps, boolean repeat) {
+            this.steps = steps;
+            this.repeat = repeat;
+            Step last = steps.get(steps.size() - 1);
+            cycleLength = last.offset + last.point.interval;
+        }
+
+        Step step() {
+            return steps.get(index);
+        }
+
+        long offset() {
+            return cycleOffset + step().offset;
+        }
+
+        boolean advance() {
+            if (++index < steps.size()) return true;
+            if (!repeat) return false;
+            index = 0;
+            cycleOffset += cycleLength;
+            return true;
         }
     }
 
@@ -66,6 +101,22 @@ final class TapSequence {
             }
         }
         return steps;
+    }
+
+    static int findPoint(List<Point> points, int x, int y, int radius, int width, int height) {
+        int closest = -1;
+        long bestDistance = (long) radius * radius;
+        for (int i = points.size() - 1; i >= 0; i--) {
+            Point point = points.get(i);
+            if (point.width != width || point.height != height) continue;
+            long dx = (long) point.x - x;
+            long dy = (long) point.y - y;
+            long distance = dx * dx + dy * dy;
+            if (distance > bestDistance || (distance == bestDistance && closest != -1)) continue;
+            closest = i;
+            bestDistance = distance;
+        }
+        return closest;
     }
 
     static int cell(float coordinate, int size, int cells) {

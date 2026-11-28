@@ -16,6 +16,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -39,13 +40,23 @@ public final class MainActivity extends Activity {
     private PointStore store;
     private boolean simulation = true;
     private boolean recording = true;
+    private boolean repeatEnabled;
     private String simulationStatus = "等待任务";
     private int hitCount;
     private TextView clock, status, serviceHint, preview, log, gridHint;
     private EditText target, advance;
-    private Button gridMode;
+    private Button gridMode, pauseControl;
+    private CheckBox repeatControl;
     private LinearLayout rows;
     private TapGrid grid;
+
+    private final android.content.SharedPreferences.OnSharedPreferenceChangeListener screenPointChanges =
+            (prefs, key) -> {
+                if (!simulation && PointStore.SCREEN_POINTS.equals(key)) {
+                    points = store.load(false);
+                    refreshPoints();
+                }
+            };
 
     private final Runnable update = new Runnable() {
         @Override public void run() {
@@ -62,6 +73,7 @@ public final class MainActivity extends Activity {
         if (state != null) {
             simulation = state.getBoolean("simulation", true);
             recording = state.getBoolean("recording", true);
+            repeatEnabled = state.getBoolean("repeat");
         }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().setStatusBarColor(PAPER);
@@ -75,6 +87,7 @@ public final class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle state) {
         state.putBoolean("simulation", simulation);
         state.putBoolean("recording", recording);
+        state.putBoolean("repeat", repeatEnabled);
         state.putString("target", value(target));
         state.putString("advance", value(advance));
         super.onSaveInstanceState(state);
@@ -82,6 +95,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        store.watchScreenPoints(screenPointChanges);
         if (!simulation) {
             points = store.load(false);
             refreshPoints();
@@ -91,6 +105,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onPause() {
         ui.removeCallbacks(update);
+        store.unwatchScreenPoints(screenPointChanges);
         super.onPause();
     }
 
@@ -162,9 +177,17 @@ public final class MainActivity extends Activity {
         advance.addTextChangedListener(watcher);
         updatePreview();
 
+        repeatControl = new CheckBox(this);
+        repeatControl.setText("循环点击，直到手动停止");
+        repeatControl.setChecked(repeatEnabled);
+        repeatControl.setOnCheckedChangeListener((button, checked) -> repeatEnabled = checked);
+        settings.addView(repeatControl);
+
         LinearLayout controls = new LinearLayout(this);
         addEqual(controls, button(simulation ? "开始模拟" : "安排真实点击", true, v -> start()));
-        addEqual(controls, button("取消任务", false, v -> cancel()));
+        pauseControl = button("暂停", false, v -> pauseOrResume());
+        addEqual(controls, pauseControl);
+        addEqual(controls, button("停止", false, v -> cancel()));
         settings.addView(controls);
         status = text("", 15, INK);
         settings.addView(status);
@@ -174,7 +197,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout pointCard = card(page);
         heading(pointCard, "点击点 · 按列表顺序执行");
-        pointCard.addView(text("点击周期用于计算下一次计划发出时间，也适用于切换到下一点。", 13, MUTED));
+        pointCard.addView(text("每轮次数是每个点点几下。点击间隔决定何时发出下一次点击。", 13, MUTED));
         rows = column();
         pointCard.addView(rows);
         refreshPoints();
@@ -206,15 +229,71 @@ public final class MainActivity extends Activity {
         card.addView(button("打开悬浮选点工具", false, v -> {
             try {
                 service().showToolbar();
-                toast("切到目标 App，再使用顶部的「添加点击点」");
+                toast("切到目标 App，再用侧栏「加点」");
             } catch (RuntimeException e) {
                 toast(e.getMessage() == null ? "无法打开悬浮选点工具" : e.getMessage());
             }
         }));
         card.addView(button("隐藏悬浮工具和点位", false, v -> {
-            if (TapService.connected != null) TapService.connected.hideOverlays();
+            if (!screenPlanLocked() && TapService.connected != null) TapService.connected.hideOverlays();
         }));
-        card.addView(text("连续点选后按「完成选点」。编号会随点位保留。安排任务后切回目标 App，并保持屏幕亮起、解锁和方向不变。", 13, MUTED));
+        LinearLayout presets = new LinearLayout(this);
+        addEqual(presets, button("保存点位方案", false, v -> savePreset()));
+        addEqual(presets, button("载入点位方案", false, v -> loadPreset()));
+        card.addView(presets);
+        card.addView(text("选点时可拖动已有编号。完成选点后，切回目标 App 可直接在侧栏暂停、继续或停止。", 13, MUTED));
+    }
+
+    private void savePreset() {
+        List<TapSequence.Point> current = store.load(false);
+        if (current.isEmpty()) {
+            toast("请先添加点击点");
+            return;
+        }
+        EditText nameInput = input(false, "");
+        nameInput.setSingleLine(true);
+        nameInput.setHint("例如：商品详情页");
+        LinearLayout fields = column();
+        fields.setPadding(dp(20), 0, dp(20), 0);
+        fields.addView(nameInput);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("保存点位方案").setView(fields)
+                .setNegativeButton("取消", null).setPositiveButton("保存", null).create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(v -> {
+                    String name = value(nameInput);
+                    if (name.isEmpty() || name.length() > 40) {
+                        toast("请输入 1–40 个字符的方案名称");
+                        return;
+                    }
+                    Runnable save = () -> {
+                        store.savePreset(name, current);
+                        toast("已保存 · " + name);
+                        dialog.dismiss();
+                    };
+                    if (store.presetNames().contains(name)) {
+                        new AlertDialog.Builder(this).setTitle("覆盖同名方案？")
+                                .setNegativeButton("取消", null)
+                                .setPositiveButton("覆盖", (d, which) -> save.run()).show();
+                    } else {
+                        save.run();
+                    }
+                }));
+        dialog.show();
+    }
+
+    private void loadPreset() {
+        if (screenPlanLocked()) return;
+        List<String> names = store.presetNames();
+        if (names.isEmpty()) {
+            toast("还没有保存的点位方案");
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("载入点位方案")
+                .setItems(names.toArray(new String[0]), (dialog, index) -> {
+                    points = store.loadPreset(names.get(index));
+                    savePoints();
+                    toast("已载入 · " + names.get(index));
+                }).setNegativeButton("取消", null).show();
     }
 
     private void addGrid(LinearLayout page) {
@@ -265,7 +344,7 @@ public final class MainActivity extends Activity {
             if (simulation) {
                 if (simulator.isActive()) throw new IllegalStateException("请先取消当前模拟");
                 List<TapSequence.Step> plan = TapSequence.plan(points);
-                simulator.start(plan, first, (step, due, callback) -> {
+                simulator.start(plan, first, repeatEnabled, (step, due, callback) -> {
                     long wall = System.currentTimeMillis();
                     long deviation = SystemClock.uptimeMillis() - due;
                     hit(step.point.x, step.point.y, wall, String.format(java.util.Locale.US,
@@ -276,13 +355,14 @@ public final class MainActivity extends Activity {
                     updateStatus();
                 });
                 clearHits();
-                simulationStatus = "已安排 · 首击 " + TaskTime.format(first, "MM-dd HH:mm:ss.SSS");
+                simulationStatus = (repeatEnabled ? "循环 · " : "") + "已安排 · 首击 "
+                        + TaskTime.format(first, "MM-dd HH:mm:ss.SSS");
             } else {
                 if (first - System.currentTimeMillis() < 1000) {
                     throw new IllegalArgumentException("请至少预留 1 秒，用于切换到目标界面");
                 }
                 points = store.load(false);
-                service().arm(points, first);
+                service().arm(points, first, repeatEnabled);
                 refreshPoints();
             }
             store.saveAdvance(lead);
@@ -290,6 +370,21 @@ public final class MainActivity extends Activity {
         } catch (IllegalArgumentException | IllegalStateException e) {
             toast(e.getMessage());
         }
+    }
+
+    private void pauseOrResume() {
+        if (simulation && simulator.isActive()) {
+            if (simulator.isPaused()) {
+                simulator.resume();
+                simulationStatus = "已继续";
+            } else {
+                simulator.pause();
+                simulationStatus = "已暂停";
+            }
+        } else if (!simulation && TapService.connected != null) {
+            TapService.connected.togglePause();
+        }
+        updateStatus();
     }
 
     private void cancel() {
@@ -306,6 +401,11 @@ public final class MainActivity extends Activity {
     private void updateStatus() {
         TapService service = TapService.connected;
         status.setText(simulation ? simulationStatus : service == null ? "无障碍服务未连接" : service.status());
+        boolean active = simulation ? simulator.isActive() : service != null && service.isActive();
+        boolean paused = simulation ? simulator.isPaused() : service != null && service.isPaused();
+        pauseControl.setEnabled(active);
+        pauseControl.setText(paused ? "继续" : "暂停");
+        repeatControl.setEnabled(!active);
         if (serviceHint != null) serviceHint.setText(service == null
                 ? "需要启用「秒杀助手」无障碍服务" : "无障碍服务已连接");
     }
@@ -411,10 +511,10 @@ public final class MainActivity extends Activity {
         TapSequence.Point p = points.get(index);
         LinearLayout fields = column();
         fields.setPadding(dp(20), 0, dp(20), 0);
-        fields.addView(text("点击次数（1–100）", 14, MUTED));
+        fields.addView(text("每轮点击次数（1–100）", 14, MUTED));
         EditText count = input(true, String.valueOf(p.count));
         fields.addView(count);
-        fields.addView(text("点击周期（100–60000 ms）", 14, MUTED));
+        fields.addView(text("点击间隔（100–60000 ms）", 14, MUTED));
         EditText interval = input(true, String.valueOf(p.interval));
         fields.addView(interval);
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("第 " + (index + 1) + " 个点击点")
@@ -425,7 +525,7 @@ public final class MainActivity extends Activity {
                 savePoints();
                 dialog.dismiss();
             } catch (IllegalArgumentException e) {
-                toast("请输入有效的点击次数和周期");
+                toast("请输入有效的点击次数和间隔");
             }
         }));
         dialog.show();
