@@ -30,3 +30,19 @@ scripts/build-apk.sh
 ```
 
 生成的本地调试签名 APK 位于 `build/miaosha-assistant.apk`。脚本将签名密钥保存为 `build/debug.keystore`，复用同一个密钥可以覆盖安装后续构建。
+
+## 发布正式版
+
+正式版通过 R8 缩减和优化代码，并复用同一张签名证书。GitHub Releases 提供签名后的 APK 和 SHA-256 校验文件。
+
+发布前在 `app/src/main/AndroidManifest.xml` 更新 `versionName` 并递增 `versionCode`，提交并推送源代码。准备发布说明，再执行：
+
+```sh
+scripts/publish-release.sh /path/to/release-notes.md
+```
+
+脚本运行测试、构建正式版、校验证书指纹，并将版本发布到 GitHub Releases。只构建正式版时可运行 `scripts/build-apk.sh release`，输出位于 `build/miaosha-assistant-release.apk`，对应 R8 映射位于 `build/release-mapping.txt`。
+
+正式签名文件保存在本机 `~/.config/miaosha-signing`，也可通过 `MIAOSHA_SIGNING_DIR` 指定存放位置。目录里的 `release.p12` 和 `password` 需要保留安全备份。仓库中的 `app/release-cert.sha256` 是公开的证书指纹，发布脚本会用它阻止误用其他密钥。
+
+已安装首版调试 APK 的设备需要卸载调试版后再装正式版。卸载会清除本机保存的点击点。后续由同一正式证书签名且版本代码递增的 APK 可以覆盖升级。

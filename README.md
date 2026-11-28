@@ -1,6 +1,6 @@
 # Android 精准时间显示与定时点击研究
 
-2026-11-28。范围为用户提供的两个 APK 的工程分析。结论来自 REA 的 JADX 0.7.1 静态观测及注明的补充工具。证据编号对应 [REA 证据索引](evidence/rea-index.json)。实现及使用说明见 [秒杀助手](app/README.md)。
+2026-11-28。范围为用户提供的两个 APK 的工程分析。结论来自 REA 的 JADX 0.7.1 静态观测及注明的补充工具。证据编号对应 [REA 证据索引](evidence/rea-index.json)。正式版 APK 可从 [GitHub Releases](https://github.com/th2006464/android-timed-tap-research/releases) 下载。实现、使用和发布流程见 [秒杀助手](app/README.md)。
 
 | 样本 | 包名 | 版本 | min / target SDK |
 |---|---|---|---|

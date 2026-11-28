@@ -1,0 +1,3 @@
+-keep,allowoptimization class com.foxtang.miaosha.MainActivity { public <init>(); }
+-keep,allowoptimization class com.foxtang.miaosha.TapService { public <init>(); }
+-keepattributes SourceFile,LineNumberTable
