@@ -51,6 +51,10 @@ final class TapRunner {
         return cursor != null;
     }
 
+    long firstWallTime() {
+        return firstWallTime;
+    }
+
     boolean isPaused() {
         return pausedAt >= 0;
     }

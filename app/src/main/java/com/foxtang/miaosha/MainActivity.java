@@ -73,7 +73,8 @@ public final class MainActivity extends Activity {
             long now = System.currentTimeMillis();
             if (!testing) {
                 clock.setText(TaskTime.clockText(now));
-                floatingClock.update(now);
+                TapService service = TapService.connected;
+                floatingClock.update(now, service == null ? 0 : service.scheduledFirstPress());
                 updateFloatingClock();
                 updateStatus();
             }

@@ -44,12 +44,14 @@ public final class TapService extends AccessibilityService {
     private PointMarkers markers;
     private PointStore store;
     private ClockBadge floatingClock;
+    private long scheduledFirstPress;
+    private boolean firstGestureSent;
     private final Handler clockHandler = new Handler(Looper.getMainLooper());
     private final Runnable clockUpdate = new Runnable() {
         @Override public void run() {
             if (floatingClock == null || appForeground) return;
             long now = System.currentTimeMillis();
-            floatingClock.update(now);
+            floatingClock.update(now, scheduledFirstPress);
             clockHandler.postDelayed(this, 100 - now % 100);
         }
     };
@@ -104,7 +106,7 @@ public final class TapService extends AccessibilityService {
     void startTask(List<TapSequence.Point> points, TapTask task, boolean sidebar) {
         long first = task.firstPress(System.currentTimeMillis(), sidebar);
         long stop = task.stopAt(first);
-        arm(points, first, stop);
+        arm(points, first, stop, task.timed);
     }
 
     private void startSavedTask() {
@@ -123,7 +125,11 @@ public final class TapService extends AccessibilityService {
         }
     }
 
-    private void arm(List<TapSequence.Point> points, long firstWallTime, long stopTime) {
+    long scheduledFirstPress() {
+        return scheduledFirstPress;
+    }
+
+    private void arm(List<TapSequence.Point> points, long firstWallTime, long stopTime, boolean timed) {
         if (isActive()) throw new IllegalStateException("请先取消当前任务");
         if (inFlight) throw new IllegalStateException("请等待上一手势结束");
         Point size = displaySize();
@@ -138,10 +144,13 @@ public final class TapService extends AccessibilityService {
         Point dock = clearDock(currentDock, 3, points) ? currentDock : findControlDock(points, size);
         hidePicker();
         runner.start(steps, firstWallTime, stopTime, this::dispatch, failure -> {
+            scheduledFirstPress = 0;
             status = failure == null ? "已完成 · " + steps.size() + " 次点击" : failure;
             updateToolbar();
         });
         if (!isActive()) return;
+        scheduledFirstPress = timed ? firstWallTime : 0;
+        firstGestureSent = false;
         status = "已安排 · 首击 "
                 + TaskTime.plannedClock(firstWallTime, System.currentTimeMillis());
         updateToolbar();
@@ -200,7 +209,9 @@ public final class TapService extends AccessibilityService {
             inFlight = false;
             throw failure;
         }
-        if (!accepted) {
+        if (accepted) {
+            firstGestureSent = true;
+        } else {
             inFlight = false;
             callback.done("Android 拒绝了手势");
         }
@@ -260,6 +271,9 @@ public final class TapService extends AccessibilityService {
         if (!isActive()) return;
         if (runner.isPaused()) {
             runner.resume();
+            if (scheduledFirstPress != 0 && !firstGestureSent) {
+                scheduledFirstPress = runner.firstWallTime();
+            }
             status = "已继续";
         } else {
             runner.pause();
@@ -556,7 +570,7 @@ public final class TapService extends AccessibilityService {
             if (points.size() >= TapSequence.MAX_POINTS) {
                 throw new IllegalArgumentException("已达到 30 个点击点上限");
             }
-            points.add(new TapSequence.Point(x, y, size.x, size.y, PointStore.DEFAULT_INTERVAL, 1));
+            points.add(new TapSequence.Point(x, y, size.x, size.y, PointStore.DEFAULT_INTERVAL, 0));
             store.save(points);
         } catch (IllegalArgumentException e) {
             Toast.makeText(this, e.getMessage(), Toast.LENGTH_SHORT).show();

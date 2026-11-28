@@ -3,9 +3,14 @@ package com.foxtang.miaosha;
 import android.content.Context;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.text.SpannableStringBuilder;
+import android.text.Spanned;
+import android.text.style.RelativeSizeSpan;
 import android.widget.TextView;
 
 final class ClockBadge extends TextView {
+    private long scheduledFirst;
+    private String scheduledLine = "";
     ClockBadge(Context context) {
         super(context);
         setTextSize(14);
@@ -16,11 +21,24 @@ final class ClockBadge extends TextView {
         background.setCornerRadius(dp(10));
         background.setColor(0xd018283a);
         setBackground(background);
-        update(System.currentTimeMillis());
+        update(System.currentTimeMillis(), 0);
     }
 
-    void update(long time) {
-        setText(TaskTime.clockText(time));
+    void update(long time, long firstPress) {
+        String now = TaskTime.clockText(time);
+        if (scheduledFirst != firstPress) {
+            scheduledFirst = firstPress;
+            scheduledLine = firstPress == 0 ? "" : "首击 " + TaskTime.format(firstPress, "HH:mm:ss.SSS");
+        }
+        if (scheduledLine.isEmpty()) {
+            setText(now);
+            return;
+        }
+        SpannableStringBuilder lines = new SpannableStringBuilder(now)
+                .append('\n').append(scheduledLine);
+        lines.setSpan(new RelativeSizeSpan(.85f), now.length() + 1, lines.length(),
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        setText(lines);
     }
 
     private int dp(int value) {
