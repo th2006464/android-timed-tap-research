@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">秒杀助手</string>
+    <string name="accessibility_description">按你选择的屏幕坐标和时间发送触摸手势。网格模拟可直接使用。</string>
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#254FC2</item>
+        <item name="android:windowBackground">#F2F5FA</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>

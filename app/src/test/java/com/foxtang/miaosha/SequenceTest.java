@@ -1,0 +1,55 @@
+package com.foxtang.miaosha;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+public final class SequenceTest {
+    public static void main(String[] args) {
+        check(TapSequence.firstPress(36_000_000, 100) == 35_999_900);
+        rejects(() -> TapSequence.firstPress(36_000_000, 150));
+        rejects(() -> TapSequence.firstPress(36_000_000, -100));
+        long midnight = TaskTime.parse("2026-11-29 00:00:00");
+        check(TapSequence.firstPress(midnight, 100) == TaskTime.parse("2026-11-28 23:59:59.900"));
+        rejects(() -> TaskTime.parse("2026-02-29 10:00:00"));
+        rejects(() -> TaskTime.parse("2026-11-28 25:00:00"));
+        rejects(() -> new TapSequence.Point(50, 0, 0, 100, 200, 100));
+        List<TapSequence.Step> steps = TapSequence.plan(Arrays.asList(
+            new TapSequence.Point(2, 5, 40, 100, 100, 3),
+            new TapSequence.Point(9, 8, 20, 100, 200, 1)));
+        List<Long> times = new ArrayList<>();
+        List<Integer> points = new ArrayList<>();
+        for (TapSequence.Step step : steps) {
+            times.add(step.offset);
+            points.add(step.point.x);
+        }
+        check(times.equals(Arrays.asList(0L, 100L, 200L, 300L)));
+        check(points.equals(Arrays.asList(2, 2, 2, 9)));
+        List<TapSequence.Step> custom = TapSequence.plan(Arrays.asList(
+            new TapSequence.Point(2, 5, 0, 0, 350, 2),
+            new TapSequence.Point(7, 6, 0, 0, 200, 2)));
+        check(custom.get(1).offset == 350);
+        check(custom.get(2).offset == 700);
+        check(custom.get(3).offset == 900);
+        check(TapSequence.cell(0, 500, 50) == 0);
+        check(TapSequence.cell(499.9f, 500, 50) == 49);
+        check(TapSequence.cell(999.9f, 1000, 100) == 99);
+        check(TapSequence.cell(500, 500, 50) == -1);
+        check(TapSequence.cell(-1, 500, 50) == -1);
+        rejects(() -> TapSequence.plan(new ArrayList<>()));
+        System.out.println("Sequence tests passed");
+    }
+
+    private static void check(boolean condition) {
+        if (!condition) throw new AssertionError();
+    }
+
+    private static void rejects(Runnable runnable) {
+        try {
+            runnable.run();
+            throw new AssertionError("Expected invalid input");
+        } catch (IllegalArgumentException expected) {
+            // Expected.
+        }
+    }
+}
