@@ -1,0 +1,264 @@
+{
+  "Z1": {
+    "evidence_id": "ev_eb6fb7fe0c0664ef1339f1d1b6d6bef881d5444515d5351c0dcf7c81910f3a8b",
+    "operation": "inspect_analysis_view",
+    "apk": "zk助手.apk",
+    "sha256": "d18ae74c386267dfe0b3029f121980a51a3108ee71a9d908a4a672d6b7833052",
+    "parent_evidence_id": "ev_8a406610410a8f1a34402f0cfdbc0884e03dc3094782111986140f2ce810ac5d",
+    "coverage": {
+      "status": "complete-within-view",
+      "examined": 1,
+      "total": 1,
+      "next_offset": null,
+      "exhausted": true
+    }
+  },
+  "Z2": {
+    "evidence_id": "ev_9dcc23fd5e9cd605ce4844dbe48163538077fc47e0a01be2a95e6a8e003847ac",
+    "operation": "inspect_android_method",
+    "apk": "zk助手.apk",
+    "sha256": "d18ae74c386267dfe0b3029f121980a51a3108ee71a9d908a4a672d6b7833052",
+    "selector": "com.vtbtoolswjj.floatingclock.utils.time.MultiTimerManager.AnonymousClass1",
+    "method": "run",
+    "prototype": "()V",
+    "representation": "java",
+    "source_status": "complete",
+    "markers": []
+  },
+  "Z3": {
+    "evidence_id": "ev_f27d86b7a9d6213b2933e49de241b1c116ba6c07a937fbfb2956e56fdf3bc0ed",
+    "operation": "inspect_android_method",
+    "apk": "zk助手.apk",
+    "sha256": "d18ae74c386267dfe0b3029f121980a51a3108ee71a9d908a4a672d6b7833052",
+    "selector": "com.vtbtoolswjj.floatingclock.utils.time.MultiTimerManager",
+    "method": "alignToNextSecond",
+    "prototype": "(J)J",
+    "representation": "java",
+    "source_status": "complete",
+    "markers": []
+  },
+  "Z4": {
+    "evidence_id": "ev_7922e5598ba974352cef65470b3adad2ff5d04fbda2d0e25993fabc3c6360823",
+    "operation": "inspect_android_method",
+    "apk": "zk助手.apk",
+    "sha256": "d18ae74c386267dfe0b3029f121980a51a3108ee71a9d908a4a672d6b7833052",
+    "selector": "com.vtbtoolswjj.floatingclock.utils.time.MultiTimerManager",
+    "method": "access$114",
+    "prototype": "(Lcom/vtbtoolswjj/floatingclock/utils/time/MultiTimerManager;J)J",
+    "representation": "java",
+    "source_status": "complete",
+    "markers": []
+  },
+  "Z5": {
+    "evidence_id": "ev_a041af3a76ec881e91a9ef13ff7f231c0c5ad7ce4a5633ca020e383084210849",
+    "operation": "inspect_android_method",
+    "apk": "zk助手.apk",
+    "sha256": "d18ae74c386267dfe0b3029f121980a51a3108ee71a9d908a4a672d6b7833052",
+    "selector": "com.vtbtoolswjj.floatingclock.utils.VTBTimeUtils",
+    "method": "formatTimeSingleMs",
+    "prototype": "(JLjava/lang/String;)Ljava/lang/String;",
+    "representation": "java",
+    "source_status": "complete",
+    "markers": []
+  },
+  "Z6": {
+    "evidence_id": "ev_ca3810f77c59e49adf2d843dd6ed1c79b91ba2e5ccef03dadfdab5e54b6f40aa",
+    "operation": "inspect_android_method",
+    "apk": "zk助手.apk",
+    "sha256": "d18ae74c386267dfe0b3029f121980a51a3108ee71a9d908a4a672d6b7833052",
+    "selector": "com.vtbtoolswjj.floatingclock.utils.time.OverlayDialog",
+    "method": "init",
+    "prototype": "()V",
+    "representation": "java",
+    "source_status": "complete",
+    "markers": []
+  },
+  "Z7": {
+    "evidence_id": "ev_d51b112457677fabe6226777f8e746d2ec18c4c75b8fc35158727c0c4aa1a833",
+    "operation": "inspect_android_method",
+    "apk": "zk助手.apk",
+    "sha256": "d18ae74c386267dfe0b3029f121980a51a3108ee71a9d908a4a672d6b7833052",
+    "selector": "com.vtbtoolswjj.floatingclock.ui.mime.main.fra.OneMainFragment.lLi1LL",
+    "method": "onTimerUpdate",
+    "prototype": "(Ljava/lang/String;)V",
+    "representation": "java",
+    "source_status": "complete",
+    "markers": []
+  },
+  "Z8": {
+    "evidence_id": "ev_2e2dd48279716e257965a3b355e2fd3b1f9d1f09b2117b46ad6b9f6ca8ac1af2",
+    "operation": "inspect_android_method",
+    "apk": "zk助手.apk",
+    "sha256": "d18ae74c386267dfe0b3029f121980a51a3108ee71a9d908a4a672d6b7833052",
+    "selector": "com.vtbtoolswjj.floatingclock.ui.mime.main.fra.OneMainFragment",
+    "method": "initTimeSource",
+    "prototype": "()V",
+    "representation": "java",
+    "source_status": "complete",
+    "markers": []
+  },
+  "Z9": {
+    "evidence_id": "ev_d007d1e7a2ea3ed1091c1b6b208c3e3122f4d3301b3be0d1c0764c642fdc2617",
+    "operation": "inspect_android_method",
+    "apk": "zk助手.apk",
+    "sha256": "d18ae74c386267dfe0b3029f121980a51a3108ee71a9d908a4a672d6b7833052",
+    "selector": "com.vtbtoolswjj.floatingclock.utils.NetworkLatencyUtil",
+    "method": "testTcpLatency",
+    "prototype": "(Ljava/lang/String;II)J",
+    "representation": "java",
+    "source_status": "complete",
+    "markers": []
+  },
+  "Z10": {
+    "evidence_id": "ev_638e746271a3c49e46a097559850bc16168888b2486bb0753a470e31f9be4f91",
+    "operation": "inspect_android_method",
+    "apk": "zk助手.apk",
+    "sha256": "d18ae74c386267dfe0b3029f121980a51a3108ee71a9d908a4a672d6b7833052",
+    "selector": "com.vtbtoolswjj.floatingclock.utils.NetworkLatencyUtil",
+    "method": "lambda$testLatencyForList$1",
+    "prototype": "(Lcom/vtbtoolswjj/floatingclock/entitys/TimeSourceEntity;Lcom/vtbtoolswjj/floatingclock/utils/NetworkLatencyUtil$LatencyCallback;I)V",
+    "representation": "java",
+    "source_status": "complete",
+    "markers": []
+  },
+  "Z11": {
+    "evidence_id": "ev_48d58de48c1d113507b8cdc9d6fc8786f70f851b997a3edae48fa5db1fac4703",
+    "operation": "inspect_android_method",
+    "apk": "zk助手.apk",
+    "sha256": "d18ae74c386267dfe0b3029f121980a51a3108ee71a9d908a4a672d6b7833052",
+    "selector": "com.vtbtoolswjj.floatingclock.utils.NetworkLatencyUtil",
+    "method": "lambda$testLatencyForList$3",
+    "prototype": "(Lcom/vtbtoolswjj/floatingclock/entitys/TimeSourceEntity;Lcom/vtbtoolswjj/floatingclock/utils/NetworkLatencyUtil$LatencyCallback;I)V",
+    "representation": "java",
+    "source_status": "complete",
+    "markers": []
+  },
+  "Z12": {
+    "evidence_id": "ev_16fba26e8e7d25908d9db0c63e42bc584849563a8fdd31da8306df910e27a9ef",
+    "operation": "inspect_android_method",
+    "apk": "zk助手.apk",
+    "sha256": "d18ae74c386267dfe0b3029f121980a51a3108ee71a9d908a4a672d6b7833052",
+    "selector": "com.vtbtoolswjj.floatingclock.ui.mime.main.fra.OneMainFragment.IL1Iii",
+    "method": "result",
+    "prototype": "(Ljava/lang/Object;)V",
+    "representation": "java",
+    "source_status": "complete",
+    "markers": []
+  },
+  "Z13": {
+    "evidence_id": "ev_6b66cd750ae35c80c8ddc1156a22c9ada92ca741891964ec8f612bb14fe255b4",
+    "operation": "inspect_android_method",
+    "apk": "zk助手.apk",
+    "sha256": "d18ae74c386267dfe0b3029f121980a51a3108ee71a9d908a4a672d6b7833052",
+    "selector": "com.vtbtoolswjj.floatingclock.utils.time.MultiTimerManager",
+    "method": "setTimer",
+    "prototype": "(Lcom/vtbtoolswjj/floatingclock/entitys/TimeSourceEntity;)V",
+    "representation": "java",
+    "source_status": "complete",
+    "markers": []
+  },
+  "Z14": {
+    "evidence_id": "ev_44bddbcade22245eda955c47d15ac62d8e286f2a7a1943672bd17bc4d1e602e4",
+    "operation": "inspect_android_method",
+    "apk": "zk助手.apk",
+    "sha256": "d18ae74c386267dfe0b3029f121980a51a3108ee71a9d908a4a672d6b7833052",
+    "selector": "com.vtbtoolswjj.floatingclock.ui.mime.main.fra.OneMainFragment.ILL",
+    "method": "afterTextChanged",
+    "prototype": "(Landroid/text/Editable;)V",
+    "representation": "java",
+    "source_status": "complete",
+    "markers": []
+  },
+  "Z15": {
+    "evidence_id": "ev_21de49093d78e8a3cae813e43767995d14ac7a33702cb01d66c92429a10b89e6",
+    "operation": "inspect_android_method",
+    "apk": "zk助手.apk",
+    "sha256": "d18ae74c386267dfe0b3029f121980a51a3108ee71a9d908a4a672d6b7833052",
+    "selector": "com.vtbtoolswjj.floatingclock.ui.mime.main.fra.OneMainFragment",
+    "method": "changeTimeSecond",
+    "prototype": "()V",
+    "representation": "java",
+    "source_status": "complete",
+    "markers": []
+  },
+  "Z16": {
+    "evidence_id": "ev_2d9084613ac8e517c30529dfac1804f033b4b2d1eead1e1c8f46c3a3a0b3c120",
+    "operation": "trace_android_references",
+    "apk": "zk助手.apk",
+    "sha256": "d18ae74c386267dfe0b3029f121980a51a3108ee71a9d908a4a672d6b7833052",
+    "selector": "com.vtbtoolswjj.floatingclock.utils.time.MultiTimerManager",
+    "method": "setSourceOffsetMillis",
+    "prototype": "(J)V",
+    "coverage": "complete"
+  },
+  "Z17": {
+    "evidence_id": "ev_4524b3cf22b710cee7a665bc2c2e474d1c23a0093d00a7bec52a748985819c7b",
+    "operation": "trace_android_references",
+    "apk": "zk助手.apk",
+    "sha256": "d18ae74c386267dfe0b3029f121980a51a3108ee71a9d908a4a672d6b7833052",
+    "selector": "com.vtbtoolswjj.floatingclock.entitys.TimeSourceEntity",
+    "method": "setOffsetMillis",
+    "prototype": "(J)V",
+    "coverage": "complete"
+  },
+  "Z18": {
+    "evidence_id": "ev_0d190de6d0ee6485407415f1b2f4378e9d8c01e778790a7f322b61d9b82cfc08",
+    "operation": "inspect_android_method",
+    "apk": "zk助手.apk",
+    "sha256": "d18ae74c386267dfe0b3029f121980a51a3108ee71a9d908a4a672d6b7833052",
+    "selector": "com.vtbtoolswjj.floatingclock.utils.time.MultiTimerManager",
+    "method": "start",
+    "prototype": "()V",
+    "representation": "java",
+    "source_status": "complete",
+    "markers": []
+  },
+  "C1": {
+    "evidence_id": "ev_36e311d82e7b24141336bcb643aafc5e2f4ed294b76e5353fbd554118d2d1504",
+    "operation": "inspect_analysis_view",
+    "apk": "自动点击器2.0.12.19.apk",
+    "sha256": "7a33885ddbdd8d41de9488e51dd112505fca182144d9252b4f2720e6e2ae640f",
+    "parent_evidence_id": "ev_e51d41a0a3442002cd287fa9c263d1c61fd267be811b09e55d26b1fdf9c49daf",
+    "coverage": {
+      "status": "complete-within-view",
+      "examined": 1,
+      "total": 1,
+      "next_offset": null,
+      "exhausted": true
+    }
+  },
+  "C2": {
+    "evidence_id": "ev_f5cf88a3cb526f665ffa3de37e2ca7e142b784b7c039cedc6a519b99894e2d6b",
+    "operation": "inspect_analysis_view",
+    "apk": "自动点击器2.0.12.19.apk",
+    "sha256": "7a33885ddbdd8d41de9488e51dd112505fca182144d9252b4f2720e6e2ae640f",
+    "selector": "manifest",
+    "parent_evidence_id": "ev_e51d41a0a3442002cd287fa9c263d1c61fd267be811b09e55d26b1fdf9c49daf",
+    "coverage": {
+      "status": "page",
+      "examined": 26630,
+      "total": 26630,
+      "next_offset": null,
+      "exhausted": true
+    }
+  },
+  "C3": {
+    "evidence_id": "ev_3637b20f6f58c04e756f37cc97c9a9bd458f1e74131d30f7416cb2fd63c3ce39",
+    "operation": "search_android_classes",
+    "apk": "自动点击器2.0.12.19.apk",
+    "sha256": "7a33885ddbdd8d41de9488e51dd112505fca182144d9252b4f2720e6e2ae640f",
+    "coverage": "complete"
+  },
+  "C4": {
+    "evidence_id": "ev_a8ea7738f29f1d9bd9499d5be5b01f517136185a1ff749c8d2b0a3f842c6e564",
+    "operation": "inspect_android_method",
+    "apk": "自动点击器2.0.12.19.apk",
+    "sha256": "7a33885ddbdd8d41de9488e51dd112505fca182144d9252b4f2720e6e2ae640f",
+    "selector": "com.stub.StubApp",
+    "method": "attachBaseContext",
+    "prototype": "(Landroid/content/Context;)V",
+    "representation": "java",
+    "source_status": "complete",
+    "markers": []
+  }
+}
