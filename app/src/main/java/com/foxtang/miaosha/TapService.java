@@ -26,6 +26,7 @@ import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.FrameLayout;
 import android.widget.Toast;
+import java.util.ArrayList;
 import java.util.List;
 
 public final class TapService extends AccessibilityService {
@@ -42,6 +43,7 @@ public final class TapService extends AccessibilityService {
     private Button pauseButton;
     private View picker;
     private PointMarkers markers;
+    private final List<View> dragHandles = new ArrayList<>();
     private PointStore store;
     private ClockBadge floatingClock;
     private long scheduledFirstPress;
@@ -116,10 +118,7 @@ public final class TapService extends AccessibilityService {
             return;
         }
         try {
-            List<TapSequence.Point> points = store.loadPreset(name);
-            startTask(points, store.loadTask(name), true);
-            store.save(points);
-            refreshMarkers();
+            startTask(store.load(), store.loadTask(name), true);
         } catch (IllegalArgumentException | IllegalStateException error) {
             Toast.makeText(this, error.getMessage(), Toast.LENGTH_SHORT).show();
         }
@@ -265,6 +264,7 @@ public final class TapService extends AccessibilityService {
             toolbarParams.flags &= ~WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
         }
         if (!isActive()) moveToolbar(clampDock(toolbarParams.x, toolbarParams.y, 5));
+        refreshDragHandles();
     }
 
     void togglePause() {
@@ -337,6 +337,9 @@ public final class TapService extends AccessibilityService {
                     Point dock = clampDock(x + Math.round(event.getRawX() - startX),
                             y + Math.round(event.getRawY() - startY), rows);
                     if (!isActive() || clearDock(dock, rows, store.load())) moveToolbar(dock);
+                } else if (event.getActionMasked() == MotionEvent.ACTION_UP
+                        || event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
+                    refreshDragHandles();
                 }
                 return true;
             }
@@ -398,7 +401,10 @@ public final class TapService extends AccessibilityService {
         LinearLayout controls = new LinearLayout(this);
         controls.setBackgroundColor(0xff18283a);
         Button undo = sideButton("撤销选点", v -> deleteLastPoint(), false);
-        Button done = sideButton("完成选点", v -> hidePicker(), false);
+        Button done = sideButton("完成选点", v -> {
+            hidePicker();
+            refreshMarkers();
+        }, false);
         undo.setTextSize(17);
         done.setTextSize(17);
         undo.setBackgroundColor(0xff31455d);
@@ -407,10 +413,11 @@ public final class TapService extends AccessibilityService {
         controls.addView(done, new LinearLayout.LayoutParams(0, dp(58), 1));
         overlay.addView(controls, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         Toast.makeText(this, "轻触加点，拖动编号移动点位", Toast.LENGTH_SHORT).show();
-        overlay.setOnTouchListener(new PointEditor());
+        overlay.setOnTouchListener(new PointEditor(-1));
         WindowManager.LayoutParams p = params(-1, -1);
         windows.addView(overlay, p);
         picker = overlay;
+        clearDragHandles();
         toolbar.setVisibility(View.INVISIBLE);
     }
 
@@ -431,11 +438,52 @@ public final class TapService extends AccessibilityService {
         if (markers == null) return;
         markers.points = store.load();
         markers.invalidate();
+        refreshDragHandles();
+    }
+
+    private void refreshDragHandles() {
+        clearDragHandles();
+        if (appForeground || isActive() || picker != null || markers == null || toolbarParams == null) return;
+
+        Point size = displaySize();
+        int radius = dp(16);
+        Rect side = new Rect(toolbarParams.x, toolbarParams.y,
+                toolbarParams.x + dp(BAR_WIDTH), toolbarParams.y + dp(5 * BUTTON_HEIGHT));
+        for (int index = 0; index < markers.points.size(); index++) {
+            TapSequence.Point point = markers.points.get(index);
+            if (point.width != size.x || point.height != size.y) continue;
+            Rect bounds = new Rect(Math.max(0, point.x - radius), Math.max(0, point.y - radius),
+                    Math.min(size.x, point.x + radius), Math.min(size.y, point.y + radius));
+            if (Rect.intersects(bounds, side)) continue;
+            View handle = new View(this);
+            handle.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            handle.setOnTouchListener(new PointEditor(index));
+            WindowManager.LayoutParams p = params(bounds.width(), bounds.height());
+            p.gravity = Gravity.TOP | Gravity.LEFT;
+            p.x = bounds.left;
+            p.y = bounds.top;
+            p.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;
+            p.setTitle("秒杀助手点位拖动");
+            if (Build.VERSION.SDK_INT >= 30) p.setFitInsetsTypes(0);
+            windows.addView(handle, p);
+            dragHandles.add(handle);
+        }
+    }
+
+    private void clearDragHandles() {
+        for (View handle : dragHandles) {
+            handle.setOnTouchListener(null);
+            windows.removeView(handle);
+        }
+        dragHandles.clear();
     }
 
     static void setAppForeground(boolean foreground) {
         appForeground = foreground;
-        if (connected != null) connected.updateClockVisibility();
+        if (connected != null) {
+            connected.updateClockVisibility();
+            connected.refreshDragHandles();
+        }
     }
 
     private void updateClockVisibility() {
@@ -461,6 +509,7 @@ public final class TapService extends AccessibilityService {
     }
 
     void hideOverlays() {
+        clearDragHandles();
         hidePicker();
         hideToolbar();
         if (floatingClock != null) {
@@ -504,12 +553,17 @@ public final class TapService extends AccessibilityService {
     }
 
     private final class PointEditor implements View.OnTouchListener {
+        private final int dragIndex;
         private final int slop = ViewConfiguration.get(TapService.this).getScaledTouchSlop();
         private List<TapSequence.Point> points;
         private TapSequence.Point original;
         private Point size;
         private int selected, startX, startY;
         private boolean moved;
+
+        PointEditor(int dragIndex) {
+            this.dragIndex = dragIndex;
+        }
 
         @Override public boolean onTouch(View view, MotionEvent event) {
             int x = Math.round(event.getRawX());
@@ -518,7 +572,10 @@ public final class TapService extends AccessibilityService {
                 case MotionEvent.ACTION_DOWN:
                     size = displaySize();
                     points = store.load();
-                    selected = TapSequence.findPoint(points, x, y, dp(20), size.x, size.y);
+                    selected = dragIndex < 0
+                            ? TapSequence.findPoint(points, x, y, dp(20), size.x, size.y)
+                            : dragIndex;
+                    if (selected >= points.size()) selected = -1;
                     original = selected < 0 ? null : points.get(selected);
                     startX = x;
                     startY = y;
@@ -529,9 +586,9 @@ public final class TapService extends AccessibilityService {
                     break;
                 case MotionEvent.ACTION_UP:
                     previewMove(x, y);
-                    if (points != null && selected >= 0 && moved) {
+                    if (points != null && selected >= 0 && moved && !isActive()) {
                         store.save(points);
-                    } else if (points != null && selected < 0 && !moved) {
+                    } else if (points != null && selected < 0 && !moved && dragIndex < 0) {
                         addPoint(points, x, y, size);
                     }
                     clearPreview();
@@ -547,7 +604,7 @@ public final class TapService extends AccessibilityService {
         }
 
         private void previewMove(int x, int y) {
-            if (points == null) return;
+            if (points == null || markers == null) return;
             int dx = x - startX, dy = y - startY;
             moved |= Math.abs(dx) > slop || Math.abs(dy) > slop;
             if (!moved || original == null) return;
