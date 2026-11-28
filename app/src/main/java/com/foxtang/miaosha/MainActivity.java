@@ -40,11 +40,15 @@ public final class MainActivity extends Activity {
     private PointStore store;
     private boolean testing;
     private boolean repeatEnabled;
-    private String draftTarget, draftAdvance;
+    private int taskMode = -1;
+    private String taskName = "";
+    private LinearLayout taskList, taskEditor, timedSettings;
+    private TextView taskModeLabel, manualHelp;
+    private String draftTarget, draftAdvance, draftStop;
     private int testScroll, screenScroll;
     private int hitCount;
     private TextView clock, status, serviceHint, preview, log;
-    private EditText target, advance;
+    private EditText target, advance, stopTime;
     private Button pauseControl;
     private ScrollView scroll;
     private ClockBadge floatingClock;
@@ -79,11 +83,22 @@ public final class MainActivity extends Activity {
         draftTarget = state == null ? quickTime() : state.getString("target", quickTime());
         draftAdvance = state == null ? String.valueOf(store.advance())
                 : state.getString("advance", String.valueOf(store.advance()));
+        draftStop = state == null ? "" : state.getString("stop", "");
         if (state != null) {
             testing = state.getBoolean("testing");
+            taskMode = state.getInt("taskMode", -1);
+            taskName = state.getString("taskName", "");
             repeatEnabled = state.getBoolean("repeat");
             testScroll = state.getInt("testScroll");
             screenScroll = state.getInt("screenScroll");
+        } else if (!store.selectedTask().isEmpty()) {
+            taskName = store.selectedTask();
+            TapTask selected = store.loadTask(taskName);
+            taskMode = selected.timed ? 1 : 0;
+            if (!selected.target.isEmpty()) draftTarget = selected.target;
+            draftAdvance = String.valueOf(selected.advance);
+            draftStop = selected.stop;
+            repeatEnabled = selected.repeat;
         }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().setStatusBarColor(PAPER);
@@ -96,9 +111,12 @@ public final class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle state) {
         rememberPage();
         state.putBoolean("testing", testing);
+        state.putInt("taskMode", taskMode);
+        state.putString("taskName", taskName);
         state.putBoolean("repeat", repeatEnabled);
         state.putString("target", draftTarget);
         state.putString("advance", draftAdvance);
+        state.putString("stop", draftStop);
         state.putInt("testScroll", testScroll);
         state.putInt("screenScroll", screenScroll);
         super.onSaveInstanceState(state);
@@ -170,12 +188,23 @@ public final class MainActivity extends Activity {
         page.addView(clock);
         page.addView(text("设备本地时间", 13, MUTED));
 
-        LinearLayout settings = card(page);
-        heading(settings, "触发时间");
-        settings.addView(text("目标时间（年-月-日 时:分:秒）", 14, MUTED));
+        LinearLayout panel = card(page);
+        heading(panel, "任务面板");
+        panel.addView(button("＋ 创建任务", true, v -> createTask()));
+        taskList = column();
+        panel.addView(taskList);
+        taskEditor = column();
+        panel.addView(taskEditor);
+        taskModeLabel = text("", 17, INK);
+        taskEditor.addView(taskModeLabel);
+        manualHelp = text("从侧栏启动会立即执行。本页点「开始」预留 3 秒切换界面。", 13, MUTED);
+        taskEditor.addView(manualHelp);
+        timedSettings = column();
+        taskEditor.addView(timedSettings);
+        timedSettings.addView(text("目标时间（年-月-日 时:分:秒）", 14, MUTED));
         target = input(false, draftTarget);
         target.setSingleLine(true);
-        settings.addView(target);
+        timedSettings.addView(target);
         LinearLayout leadRow = new LinearLayout(this);
         leadRow.setGravity(Gravity.CENTER_VERTICAL);
         leadRow.addView(text("提前量（ms，步进 100）", 14, MUTED),
@@ -183,19 +212,19 @@ public final class MainActivity extends Activity {
         advance = input(true, draftAdvance);
         advance.setContentDescription("提前量，单位毫秒");
         leadRow.addView(advance, new LinearLayout.LayoutParams(dp(100), -2));
-        settings.addView(leadRow);
+        timedSettings.addView(leadRow);
 
         LinearLayout adjust = new LinearLayout(this);
         addEqual(adjust, button("−100 ms", false, v -> adjustAdvance(-100)));
         addEqual(adjust, button("+100 ms", false, v -> adjustAdvance(100)));
         addEqual(adjust, button("5 秒后", false, v -> target.setText(quickTime())));
-        settings.addView(adjust);
+        timedSettings.addView(adjust);
         LinearLayout boundaries = new LinearLayout(this);
         addEqual(boundaries, button("下一个整点", false, v -> selectBoundary(60)));
         addEqual(boundaries, button("下一个半小时刻度", false, v -> selectBoundary(30)));
-        settings.addView(boundaries);
+        timedSettings.addView(boundaries);
         preview = text("", 14, MUTED);
-        settings.addView(preview);
+        timedSettings.addView(preview);
         android.text.TextWatcher watcher = new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
@@ -207,20 +236,28 @@ public final class MainActivity extends Activity {
         advance.addTextChangedListener(watcher);
         updatePreview();
 
+        taskEditor.addView(text("自动停止时间（可选）", 14, MUTED));
+        stopTime = input(false, draftStop);
+        stopTime.setSingleLine(true);
+        stopTime.setHint("年-月-日 时:分:秒");
+        taskEditor.addView(stopTime);
+
         repeatControl = new CheckBox(this);
-        repeatControl.setText("循环点击，直到手动停止");
+        repeatControl.setText("循环点击，直到停止");
         repeatControl.setChecked(repeatEnabled);
         repeatControl.setOnCheckedChangeListener((button, checked) -> repeatEnabled = checked);
-        settings.addView(repeatControl);
+        taskEditor.addView(repeatControl);
 
         LinearLayout controls = new LinearLayout(this);
-        addEqual(controls, button("安排真实点击", true, v -> start()));
+        addEqual(controls, button("开始", true, v -> start()));
         pauseControl = button("暂停", false, v -> pauseOrResume());
         addEqual(controls, pauseControl);
         addEqual(controls, button("停止", false, v -> cancel()));
-        settings.addView(controls);
+        taskEditor.addView(controls);
+        taskEditor.addView(button("保存任务", false, v -> savePreset()));
         status = text("", 15, INK);
-        settings.addView(status);
+        panel.addView(status);
+        refreshTaskPanel();
 
         addScreenOptions(page);
 
@@ -247,6 +284,7 @@ public final class MainActivity extends Activity {
             screenScroll = scroll.getScrollY();
             draftTarget = value(target);
             draftAdvance = value(advance);
+            draftStop = value(stopTime);
         }
     }
 
@@ -265,7 +303,7 @@ public final class MainActivity extends Activity {
         card.addView(button("打开悬浮选点工具", false, v -> {
             try {
                 service().showToolbar();
-                toast("切到目标 App，再用侧栏「加点」");
+                toast("切到目标 App，用侧栏 ＋ 选点或 ▶ 启动");
             } catch (RuntimeException e) {
                 toast(e.getMessage() == null ? "无法打开悬浮选点工具" : e.getMessage());
             }
@@ -273,11 +311,66 @@ public final class MainActivity extends Activity {
         card.addView(button("隐藏悬浮工具和点位", false, v -> {
             if (!screenPlanLocked() && TapService.connected != null) TapService.connected.hideOverlays();
         }));
-        LinearLayout presets = new LinearLayout(this);
-        addEqual(presets, button("保存点位方案", false, v -> savePreset()));
-        addEqual(presets, button("载入点位方案", false, v -> loadPreset()));
-        card.addView(presets);
         card.addView(text("选点时可拖动已有编号。完成选点后，切回目标 App 可直接在侧栏暂停、继续或停止。", 13, MUTED));
+    }
+
+    private void createTask() {
+        if (screenPlanLocked()) return;
+        new AlertDialog.Builder(this).setTitle("选择任务类型")
+                .setItems(new String[] {"手动运行", "定时开始"}, (dialog, mode) -> {
+                    taskMode = mode;
+                    taskName = "";
+                    store.selectTask("");
+                    target.setText(quickTime());
+                    stopTime.setText("");
+                    repeatControl.setChecked(false);
+                    refreshTaskPanel();
+                }).setNegativeButton("取消", null).show();
+    }
+
+    private void refreshTaskPanel() {
+        taskList.removeAllViews();
+        List<String> names = store.presetNames();
+        if (names.isEmpty()) taskList.addView(text("尚未保存任务", 14, MUTED));
+        for (String name : names) {
+            TapTask task = store.loadTask(name);
+            taskList.addView(button(name + " · " + task.label(), name.equals(taskName),
+                    v -> selectSavedTask(name)));
+        }
+        taskEditor.setVisibility(taskMode < 0 ? View.GONE : View.VISIBLE);
+        timedSettings.setVisibility(taskMode == 1 ? View.VISIBLE : View.GONE);
+        manualHelp.setVisibility(taskMode == 0 ? View.VISIBLE : View.GONE);
+        taskModeLabel.setText((taskName.isEmpty() ? "新任务" : taskName)
+                + (taskMode == 1 ? " · 定时开始" : " · 手动运行"));
+    }
+
+    private void selectSavedTask(String name) {
+        if (screenPlanLocked()) return;
+        TapTask config = store.loadTask(name);
+        taskName = name;
+        taskMode = config.timed ? 1 : 0;
+        target.setText(config.target.isEmpty() ? quickTime() : config.target);
+        advance.setText(String.valueOf(config.advance));
+        stopTime.setText(config.stop);
+        repeatControl.setChecked(config.repeat);
+        points = store.loadPreset(name);
+        store.selectTask(name);
+        savePoints();
+        refreshTaskPanel();
+    }
+
+    private TapTask readTask() {
+        boolean timed = taskMode == 1;
+        int lead = timed ? number(advance) : store.advance();
+        String targetText = timed ? value(target) : "";
+        String stop = value(stopTime);
+        if (timed) {
+            long first = TapSequence.firstPress(TaskTime.parse(targetText), lead);
+            TaskTime.stopAfter(stop, first);
+        } else if (!stop.isEmpty()) {
+            TaskTime.parse(stop);
+        }
+        return new TapTask(timed, targetText, lead, stop, repeatEnabled);
     }
 
     private void savePreset() {
@@ -286,13 +379,20 @@ public final class MainActivity extends Activity {
             toast("请先添加点击点");
             return;
         }
-        EditText nameInput = input(false, "");
+        TapTask task;
+        try {
+            task = readTask();
+        } catch (IllegalArgumentException error) {
+            toast(error.getMessage());
+            return;
+        }
+        EditText nameInput = input(false, taskName);
         nameInput.setSingleLine(true);
         nameInput.setHint("例如：商品详情页");
         LinearLayout fields = column();
         fields.setPadding(dp(20), 0, dp(20), 0);
         fields.addView(nameInput);
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("保存点位方案").setView(fields)
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("保存任务").setView(fields)
                 .setNegativeButton("取消", null).setPositiveButton("保存", null).create();
         dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
                 .setOnClickListener(v -> {
@@ -302,11 +402,13 @@ public final class MainActivity extends Activity {
                         return;
                     }
                     Runnable save = () -> {
-                        store.savePreset(name, current);
+                        store.savePreset(name, current, task);
+                        taskName = name;
+                        refreshTaskPanel();
                         toast("已保存 · " + name);
                         dialog.dismiss();
                     };
-                    if (store.presetNames().contains(name)) {
+                    if (!name.equals(taskName) && store.presetNames().contains(name)) {
                         new AlertDialog.Builder(this).setTitle("覆盖同名方案？")
                                 .setNegativeButton("取消", null)
                                 .setPositiveButton("覆盖", (d, which) -> save.run()).show();
@@ -315,21 +417,6 @@ public final class MainActivity extends Activity {
                     }
                 }));
         dialog.show();
-    }
-
-    private void loadPreset() {
-        if (screenPlanLocked()) return;
-        List<String> names = store.presetNames();
-        if (names.isEmpty()) {
-            toast("还没有保存的点位方案");
-            return;
-        }
-        new AlertDialog.Builder(this).setTitle("载入点位方案")
-                .setItems(names.toArray(new String[0]), (dialog, index) -> {
-                    points = store.loadPreset(names.get(index));
-                    savePoints();
-                    toast("已载入 · " + names.get(index));
-                }).setNegativeButton("取消", null).show();
     }
 
     private void addGrid(LinearLayout page) {
@@ -353,15 +440,11 @@ public final class MainActivity extends Activity {
 
     private void start() {
         try {
-            int lead = number(advance);
-            long first = TapSequence.firstPress(TaskTime.parse(value(target)), lead);
-            if (first - System.currentTimeMillis() < 1000) {
-                throw new IllegalArgumentException("首击前请至少预留 1 秒，用于切换到目标界面");
-            }
+            TapTask task = readTask();
             points = store.load();
-            service().arm(points, first, repeatEnabled);
+            service().startTask(points, task, false);
             refreshPoints();
-            store.saveAdvance(lead);
+            if (task.timed) store.saveAdvance(task.advance);
             updateStatus();
         } catch (IllegalArgumentException | IllegalStateException e) {
             toast(e.getMessage());

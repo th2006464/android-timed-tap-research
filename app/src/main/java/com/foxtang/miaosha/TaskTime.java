@@ -23,6 +23,13 @@ final class TaskTime {
         }
     }
 
+    static long stopAfter(String input, long firstPress) {
+        if (input.trim().isEmpty()) return 0;
+        long stop = parse(input);
+        if (stop <= firstPress) throw new IllegalArgumentException("停止时间必须晚于计划首击");
+        return stop;
+    }
+
     static long nextBoundary(long now, int minutes) {
         Calendar time = Calendar.getInstance();
         time.setTimeInMillis(now);

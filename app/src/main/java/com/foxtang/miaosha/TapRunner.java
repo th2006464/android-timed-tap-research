@@ -20,6 +20,8 @@ final class TapRunner {
     }
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable stopCheck = this::checkDeadline;
+    private long stopTime;
     private final Runnable nextDispatch = this::dispatch;
     private TapSequence.Cursor cursor;
     private long firstUptime;
@@ -29,7 +31,7 @@ final class TapRunner {
     private Sink sink;
     private Completion onFinish;
 
-    void start(List<TapSequence.Step> steps, long firstWallTime, boolean repeat,
+    void start(List<TapSequence.Step> steps, long firstWallTime, long stopTime, boolean repeat,
                Sink sink, Completion onFinish) {
         if (isActive()) throw new IllegalStateException("已有任务");
         long uptime = SystemClock.uptimeMillis();
@@ -38,9 +40,11 @@ final class TapRunner {
         cursor = new TapSequence.Cursor(steps, repeat);
         firstUptime = uptime + delay;
         this.firstWallTime = firstWallTime;
+        this.stopTime = stopTime;
         this.sink = sink;
         this.onFinish = onFinish;
-        schedule();
+        checkDeadline();
+        if (isActive()) schedule();
     }
 
     boolean isActive() {
@@ -70,6 +74,13 @@ final class TapRunner {
         if (isActive()) finish(CANCELLED);
     }
 
+    private void checkDeadline() {
+        if (!isActive() || stopTime == 0) return;
+        long remaining = stopTime - System.currentTimeMillis();
+        if (remaining <= 0) finish("已到自动停止时间");
+        else handler.postDelayed(stopCheck, Math.min(remaining, 1000));
+    }
+
     private void schedule() {
         if (isPaused() || pendingTimeout != null) return;
         handler.postAtTime(nextDispatch, firstUptime + cursor.offset());
@@ -77,6 +88,10 @@ final class TapRunner {
 
     private void dispatch() {
         if (!isActive() || isPaused()) return;
+        if (stopTime != 0 && System.currentTimeMillis() >= stopTime) {
+            finish("已到自动停止时间");
+            return;
+        }
         long offset = cursor.offset();
         long due = firstUptime + offset;
         long wallDifference = System.currentTimeMillis() - (firstWallTime + offset);

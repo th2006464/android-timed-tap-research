@@ -12,6 +12,8 @@ final class PointStore {
     static final int DEFAULT_INTERVAL = 100;
     static final String SCREEN_POINTS = "screen";
     private static final String PRESET_PREFIX = "screenPreset:";
+    private static final String STOP_PREFIX = "presetStop:";
+    private static final String TASK_PREFIX = "taskSettings:";
     private final SharedPreferences prefs;
 
     PointStore(Context context) {
@@ -38,16 +40,16 @@ final class PointStore {
     }
 
     void save(List<TapSequence.Point> points) {
-        savePoints(SCREEN_POINTS, points);
+        prefs.edit().putString(SCREEN_POINTS, encodePoints(points)).apply();
     }
 
-    private void savePoints(String key, List<TapSequence.Point> points) {
+    private String encodePoints(List<TapSequence.Point> points) {
         JSONArray rows = new JSONArray();
         for (TapSequence.Point p : points) {
             rows.put(new JSONArray().put(p.x).put(p.y).put(p.width).put(p.height)
                     .put(p.interval).put(p.count));
         }
-        prefs.edit().putString(key, rows.toString()).apply();
+        return rows.toString();
     }
 
     List<String> presetNames() {
@@ -59,8 +61,32 @@ final class PointStore {
         return names;
     }
 
-    void savePreset(String name, List<TapSequence.Point> points) {
-        savePoints(PRESET_PREFIX + name, points);
+    void savePreset(String name, List<TapSequence.Point> points, TapTask task) {
+        JSONArray settings = new JSONArray().put(task.timed).put(task.target)
+                .put(task.advance).put(task.repeat);
+        prefs.edit().putString(PRESET_PREFIX + name, encodePoints(points))
+                .putString(STOP_PREFIX + name, task.stop)
+                .putString(TASK_PREFIX + name, settings.toString())
+                .putString("selectedTask", name).apply();
+    }
+
+    TapTask loadTask(String name) {
+        String stop = prefs.getString(STOP_PREFIX + name, "");
+        try {
+            JSONArray config = new JSONArray(prefs.getString(TASK_PREFIX + name, "[]"));
+            return new TapTask(config.getBoolean(0), config.getString(1), config.getInt(2),
+                    stop, config.getBoolean(3));
+        } catch (JSONException ignored) {
+            return new TapTask(false, "", advance(), stop, false);
+        }
+    }
+
+    String selectedTask() {
+        return prefs.getString("selectedTask", "");
+    }
+
+    void selectTask(String name) {
+        prefs.edit().putString("selectedTask", name).apply();
     }
 
     List<TapSequence.Point> loadPreset(String name) {

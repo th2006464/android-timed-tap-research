@@ -101,7 +101,29 @@ public final class TapService extends AccessibilityService {
         runner.cancel();
     }
 
-    void arm(List<TapSequence.Point> points, long firstWallTime, boolean repeat) {
+    void startTask(List<TapSequence.Point> points, TapTask task, boolean sidebar) {
+        long first = task.firstPress(System.currentTimeMillis(), sidebar);
+        long stop = TaskTime.stopAfter(task.stop, first);
+        arm(points, first, stop, task.repeat);
+    }
+
+    private void startSavedTask() {
+        String name = store.selectedTask();
+        if (name.isEmpty()) {
+            Toast.makeText(this, "请先在任务面板创建并保存任务", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            List<TapSequence.Point> points = store.loadPreset(name);
+            startTask(points, store.loadTask(name), true);
+            store.save(points);
+            refreshMarkers();
+        } catch (IllegalArgumentException | IllegalStateException error) {
+            Toast.makeText(this, error.getMessage(), Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void arm(List<TapSequence.Point> points, long firstWallTime, long stopTime, boolean repeat) {
         if (isActive()) throw new IllegalStateException("请先取消当前任务");
         if (inFlight) throw new IllegalStateException("请等待上一手势结束");
         Point size = displaySize();
@@ -111,13 +133,15 @@ public final class TapService extends AccessibilityService {
             }
         }
         List<TapSequence.Step> steps = TapSequence.plan(points);
-        Point dock = findControlDock(points, size);
         showToolbar();
+        Point currentDock = clampDock(toolbarParams.x, toolbarParams.y, 3);
+        Point dock = clearDock(currentDock, 3, points) ? currentDock : findControlDock(points, size);
         hidePicker();
-        runner.start(steps, firstWallTime, repeat, this::dispatch, failure -> {
+        runner.start(steps, firstWallTime, stopTime, repeat, this::dispatch, failure -> {
             status = failure == null ? "已完成 · " + steps.size() + " 次点击" : failure;
             updateToolbar();
         });
+        if (!isActive()) return;
         status = (repeat ? "循环 · " : "") + "已安排 · 首击 "
                 + TaskTime.format(firstWallTime, "MM-dd HH:mm:ss.SSS");
         updateToolbar();
@@ -191,9 +215,11 @@ public final class TapService extends AccessibilityService {
         if (toolbar != null) return;
         LinearLayout bar = verticalBar();
         editingControls = verticalBar();
-        editingControls.addView(sideButton("＋ 加点", v -> showPicker(), false));
-        editingControls.addView(sideButton("− 删末点", v -> deleteLastPoint(), false));
-        editingControls.addView(sideButton("隐藏", v -> hideOverlays(), false));
+        editingControls.addView(iconButton("▶", "启动已选任务", v -> startSavedTask()));
+        editingControls.addView(iconButton("＋", "加点", v -> showPicker()));
+        editingControls.addView(iconButton("−", "撤销选点", v -> deleteLastPoint()));
+        editingControls.addView(iconButton("×", "隐藏悬浮工具", v -> hideOverlays()));
+        bar.addView(dragHandle());
         bar.addView(editingControls);
 
         runningControls = verticalBar();
@@ -203,7 +229,7 @@ public final class TapService extends AccessibilityService {
         bar.addView(runningControls);
 
         Point size = displaySize();
-        Point idleDock = new Point(size.x - dp(BAR_WIDTH), (size.y - dp(3 * BUTTON_HEIGHT)) / 2);
+        Point idleDock = new Point(size.x - dp(BAR_WIDTH), (size.y - dp(5 * BUTTON_HEIGHT)) / 2);
         WindowManager.LayoutParams p = params(dp(BAR_WIDTH), -2);
         p.gravity = Gravity.TOP | Gravity.LEFT;
         p.x = idleDock.x;
@@ -227,10 +253,7 @@ public final class TapService extends AccessibilityService {
         } else {
             toolbarParams.flags &= ~WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
         }
-        if (!isActive()) {
-            Point size = displaySize();
-            moveToolbar(new Point(size.x - dp(BAR_WIDTH), (size.y - dp(3 * BUTTON_HEIGHT)) / 2));
-        }
+        if (!isActive()) moveToolbar(clampDock(toolbarParams.x, toolbarParams.y, 5));
     }
 
     void togglePause() {
@@ -275,23 +298,65 @@ public final class TapService extends AccessibilityService {
         return button;
     }
 
+    private Button iconButton(String symbol, String description, View.OnClickListener action) {
+        Button button = sideButton(symbol, action, false);
+        button.setTextSize(24);
+        button.setContentDescription(description);
+        return button;
+    }
+
+    private Button dragHandle() {
+        Button handle = iconButton("⠿", "拖动侧栏", null);
+        handle.setOnTouchListener(new View.OnTouchListener() {
+            private float startX, startY;
+            private int x, y;
+
+            @Override public boolean onTouch(View view, MotionEvent event) {
+                if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                    startX = event.getRawX();
+                    startY = event.getRawY();
+                    x = toolbarParams.x;
+                    y = toolbarParams.y;
+                    if (isActive() && !isPaused()) togglePause();
+                } else if (event.getActionMasked() == MotionEvent.ACTION_MOVE) {
+                    int rows = isActive() ? 3 : 5;
+                    Point dock = clampDock(x + Math.round(event.getRawX() - startX),
+                            y + Math.round(event.getRawY() - startY), rows);
+                    if (!isActive() || clearDock(dock, rows, store.load())) moveToolbar(dock);
+                }
+                return true;
+            }
+        });
+        return handle;
+    }
+
+    private Point clampDock(int x, int y, int rows) {
+        Point size = displaySize();
+        int margin = dp(34);
+        return new Point(Math.max(0, Math.min(size.x - dp(BAR_WIDTH), x)),
+                Math.max(margin, Math.min(size.y - margin - dp(rows * BUTTON_HEIGHT), y)));
+    }
+
+    private boolean clearDock(Point dock, int rows, List<TapSequence.Point> points) {
+        int pad = dp(6);
+        Rect rect = new Rect(dock.x - pad, dock.y - pad,
+                dock.x + dp(BAR_WIDTH) + pad, dock.y + dp(rows * BUTTON_HEIGHT) + pad);
+        for (TapSequence.Point point : points) {
+            if (rect.contains(point.x, point.y)) return false;
+        }
+        return true;
+    }
+
     private Point findControlDock(List<TapSequence.Point> points, Point size) {
-        int width = dp(BAR_WIDTH), height = dp(2 * BUTTON_HEIGHT);
+        int width = dp(BAR_WIDTH), height = dp(3 * BUTTON_HEIGHT);
         int margin = dp(34), stride = dp(12);
         int center = (size.y - height) / 2;
         for (int x = size.x - width; x >= 0; x = x == 0 ? -1 : Math.max(0, x - stride)) {
             for (int delta = 0; delta <= size.y / 2; delta += stride) {
                 for (int y : new int[] {center - delta, center + delta}) {
                     if (y < margin || y + height > size.y - margin) continue;
-                    Rect rect = new Rect(x - dp(6), y - dp(6), x + width + dp(6), y + height + dp(6));
-                    boolean clear = true;
-                    for (TapSequence.Point point : points) {
-                        if (rect.contains(point.x, point.y)) {
-                            clear = false;
-                            break;
-                        }
-                    }
-                    if (clear) return new Point(x, y);
+                    Point dock = new Point(x, y);
+                    if (clearDock(dock, 3, points)) return dock;
                 }
             }
         }
@@ -317,9 +382,16 @@ public final class TapService extends AccessibilityService {
         if (picker != null || isActive()) return;
         FrameLayout overlay = new FrameLayout(this);
         LinearLayout controls = new LinearLayout(this);
-        controls.addView(sideButton("撤销末点", v -> deleteLastPoint(), false));
-        controls.addView(sideButton("完成选点", v -> hidePicker(), false));
-        overlay.addView(controls, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.RIGHT));
+        controls.setBackgroundColor(0xff18283a);
+        Button undo = sideButton("撤销选点", v -> deleteLastPoint(), false);
+        Button done = sideButton("完成选点", v -> hidePicker(), false);
+        undo.setTextSize(17);
+        done.setTextSize(17);
+        undo.setBackgroundColor(0xff31455d);
+        done.setBackgroundColor(0xff254fc2);
+        controls.addView(undo, new LinearLayout.LayoutParams(0, dp(58), 1));
+        controls.addView(done, new LinearLayout.LayoutParams(0, dp(58), 1));
+        overlay.addView(controls, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         Toast.makeText(this, "轻触加点，拖动编号移动点位", Toast.LENGTH_SHORT).show();
         overlay.setOnTouchListener(new PointEditor());
         WindowManager.LayoutParams p = params(-1, -1);

@@ -22,6 +22,15 @@ public final class SequenceTest {
         check(TaskTime.nextBoundary(TaskTime.parse("2026-11-28 23:59:59.999"), 60) == midnight);
         check(TaskTime.nextBoundary(TaskTime.parse("2026-11-29 00:00:00"), 60)
                 == TaskTime.parse("2026-11-29 01:00:00"));
+        TapTask manual = new TapTask(false, "", 100, "", false);
+        check(manual.firstPress(midnight, true) == midnight + 150);
+        check(manual.firstPress(midnight, false) == midnight + 3000);
+        TapTask timed = new TapTask(true, "2026-11-29 00:00:03", 100, "", true);
+        check(timed.firstPress(midnight, true) == midnight + 2900);
+        rejects(() -> timed.firstPress(midnight + 2850, true));
+        check(TaskTime.stopAfter("", midnight) == 0);
+        check(TaskTime.stopAfter("2026-11-29 00:00:00.100", midnight) == midnight + 100);
+        rejects(() -> TaskTime.stopAfter("2026-11-29 00:00:00", midnight));
         rejects(() -> TaskTime.parse("2026-02-29 10:00:00"));
         rejects(() -> TaskTime.parse("2026-11-28 25:00:00"));
         rejects(() -> new TapSequence.Point(50, 0, 0, 100, 200, 100));
