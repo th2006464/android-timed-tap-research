@@ -1,11 +1,12 @@
 package com.foxtang.miaosha;
 
-import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.database.ContentObserver;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
@@ -18,7 +19,6 @@ import android.view.Gravity;
 import android.view.inputmethod.EditorInfo;
 import android.view.View;
 import android.view.WindowManager;
-import android.view.accessibility.AccessibilityManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -39,12 +39,15 @@ public final class MainActivity extends Activity {
     private static final int MUTED = 0xff455971;
     private static final int BLUE = 0xff254fc2;
     private static final int WHITE = 0xffffffff;
+    private enum Page { SCREEN, GRID, SETTINGS }
+
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final TapGrid.Hits hits = new TapGrid.Hits();
     private final ArrayDeque<String> events = new ArrayDeque<>();
     private List<TapSequence.Point> points;
     private PointStore store;
-    private boolean testing;
+    private Page page = Page.SCREEN;
+    private Page workPage = Page.SCREEN;
     private boolean accessibilityEnabled;
     private int taskMode = -1;
     private String taskName = "";
@@ -58,21 +61,29 @@ public final class MainActivity extends Activity {
     private TextView clock, status, serviceHint, preview, log;
     private EditText target, advance, stopTime;
     private Button accessibilitySettings;
+    private Button adbEnable;
+    private TextView settingsServiceStatus, adbProgress;
     private LinearLayout accessibilityBanner;
     private ScrollView scroll;
     private ClockBadge floatingClock;
     private LinearLayout rows;
     private TapGrid grid;
 
+    private final ContentObserver accessibilityChanges = new ContentObserver(ui) {
+        @Override public void onChange(boolean selfChange) {
+            accessibilityEnabled = isTapServiceEnabled();
+        }
+    };
+
     private final Runnable savedTasksUpdate = () -> {
-        if (testing) return;
+        if (page != Page.SCREEN) return;
         refreshSavedTasks();
         updateSaveBar();
     };
 
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener taskChanges =
             (prefs, key) -> {
-                if (testing) return;
+                if (page != Page.SCREEN) return;
                 if (PointStore.SCREEN_POINTS.equals(key)) {
                     points = store.load();
                     refreshPoints();
@@ -85,13 +96,15 @@ public final class MainActivity extends Activity {
     private final Runnable update = new Runnable() {
         @Override public void run() {
             long now = System.currentTimeMillis();
-            if (!testing) {
+            if (page == Page.SCREEN) {
                 clock.setText(TaskTime.clockText(now));
                 TapService service = TapService.connected;
                 floatingClock.update(now, service == null ? 0 : service.scheduledFirstPress(),
                         service == null ? "" : service.clockStatus());
                 updateFloatingClock();
                 updateStatus();
+            } else if (page == Page.SETTINGS) {
+                updateSettingsStatus();
             }
             ui.postDelayed(this, 100 - now % 100);
         }
@@ -109,7 +122,8 @@ public final class MainActivity extends Activity {
             taskMode = draft.timed ? 1 : 0;
         }
         if (state != null) {
-            testing = state.getBoolean("testing");
+            workPage = state.getBoolean("testing") ? Page.GRID : Page.SCREEN;
+            page = state.getBoolean("settings") ? Page.SETTINGS : workPage;
             testScroll = state.getInt("testScroll");
             screenScroll = state.getInt("screenScroll");
         }
@@ -123,7 +137,8 @@ public final class MainActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle state) {
         rememberPage();
-        state.putBoolean("testing", testing);
+        state.putBoolean("testing", workPage == Page.GRID);
+        state.putBoolean("settings", page == Page.SETTINGS);
         state.putInt("testScroll", testScroll);
         state.putInt("screenScroll", screenScroll);
         super.onSaveInstanceState(state);
@@ -131,10 +146,12 @@ public final class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        getContentResolver().registerContentObserver(Settings.Secure.getUriFor(
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES), false, accessibilityChanges);
         accessibilityEnabled = isTapServiceEnabled();
         TapService.setAppForeground(true);
         store.watchChanges(taskChanges);
-        if (!testing) {
+        if (page == Page.SCREEN) {
             points = store.load();
             refreshSavedTasks();
             refreshPoints();
@@ -145,6 +162,7 @@ public final class MainActivity extends Activity {
     @Override protected void onPause() {
         ui.removeCallbacks(update);
         ui.removeCallbacks(savedTasksUpdate);
+        getContentResolver().unregisterContentObserver(accessibilityChanges);
         TapService.setAppForeground(false);
         store.unwatchChanges(taskChanges);
         super.onPause();
@@ -156,28 +174,31 @@ public final class MainActivity extends Activity {
         serviceHint = null;
         LinearLayout shell = column();
         shell.setBackgroundColor(PAPER);
-        if (!testing) addAccessibilityStatus(shell);
+        if (page == Page.SCREEN) addAccessibilityStatus(shell);
         LinearLayout tabs = new LinearLayout(this);
         tabs.setPadding(dp(18), dp(6), dp(18), 0);
-        addEqual(tabs, button("屏幕点击", !testing, v -> switchTo(false)));
-        addEqual(tabs, button("测试网格", testing, v -> switchTo(true)));
+        addEqual(tabs, button("屏幕点击", page == Page.SCREEN, v -> switchTo(Page.SCREEN)));
+        addEqual(tabs, button("测试网格", page == Page.GRID, v -> switchTo(Page.GRID)));
+        addEqual(tabs, button("设置", page == Page.SETTINGS, v -> switchTo(Page.SETTINGS)));
         shell.addView(tabs);
 
         FrameLayout content = new FrameLayout(this);
         shell.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
-        if (!testing) addSaveBar(shell);
+        if (page == Page.SCREEN) addSaveBar(shell);
         scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         content.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
-        LinearLayout page = column();
-        page.setPadding(dp(18), dp(8), dp(18), dp(20));
-        scroll.addView(page);
+        LinearLayout body = column();
+        body.setPadding(dp(18), dp(8), dp(18), dp(20));
+        scroll.addView(body);
         setContentView(shell);
 
-        if (testing) {
-            addGrid(page);
+        if (page == Page.GRID) {
+            addGrid(body);
+        } else if (page == Page.SETTINGS) {
+            addSettingsPage(body);
         } else {
-            buildScreenPage(page);
+            buildScreenPage(body);
             floatingClock = new ClockBadge(this);
             FrameLayout.LayoutParams chip = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.RIGHT);
             chip.setMargins(0, dp(6), dp(12), 0);
@@ -186,7 +207,7 @@ public final class MainActivity extends Activity {
             scroll.setOnScrollChangeListener((v, x, y, oldX, oldY) -> updateFloatingClock());
         }
         ScrollView current = scroll;
-        int offset = testing ? testScroll : screenScroll;
+        int offset = page == Page.GRID ? testScroll : page == Page.SCREEN ? screenScroll : 0;
         if (offset > 0) current.post(() -> current.scrollTo(0, offset));
     }
 
@@ -211,8 +232,7 @@ public final class MainActivity extends Activity {
         serviceHint.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         serviceHint.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         row.addView(serviceHint, new LinearLayout.LayoutParams(0, -2, 1));
-        accessibilitySettings = button("打开无障碍设置", false,
-                v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+        accessibilitySettings = button("启用选项", false, v -> switchTo(Page.SETTINGS));
         row.addView(accessibilitySettings);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
         params.setMargins(dp(18), dp(7), dp(18), 0);
@@ -221,14 +241,64 @@ public final class MainActivity extends Activity {
     }
 
     private boolean isTapServiceEnabled() {
-        AccessibilityManager manager = (AccessibilityManager) getSystemService(ACCESSIBILITY_SERVICE);
-        if (manager == null) return false;
+        String enabled = Settings.Secure.getString(getContentResolver(),
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        if (enabled == null) return false;
         ComponentName expected = new ComponentName(this, TapService.class);
-        for (AccessibilityServiceInfo info : manager.getEnabledAccessibilityServiceList(
-                AccessibilityServiceInfo.FEEDBACK_ALL_MASK)) {
-            if (expected.equals(ComponentName.unflattenFromString(info.getId()))) return true;
+        for (String component : enabled.split(":")) {
+            if (expected.equals(ComponentName.unflattenFromString(component))) return true;
         }
         return false;
+    }
+
+    private void addSettingsPage(LinearLayout body) {
+        LinearLayout accessibility = card(body);
+        heading(accessibility, "无障碍服务");
+        settingsServiceStatus = text("", 15, MUTED);
+        settingsServiceStatus.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        accessibility.addView(settingsServiceStatus);
+        adbEnable = button("通过本机 ADB 开启", true, v -> {
+            AdbAccessibility.start();
+            updateSettingsStatus();
+        });
+        int[][] states = {{-android.R.attr.state_enabled}, {}};
+        adbEnable.setBackgroundTintList(new ColorStateList(states, new int[]{0xffe6edf6, BLUE}));
+        adbEnable.setTextColor(new ColorStateList(states, new int[]{MUTED, WHITE}));
+        accessibility.addView(adbEnable, new LinearLayout.LayoutParams(-1, -2));
+        accessibility.addView(text("连接 " + LocalAdb.ENDPOINT + "。首次连接时在系统弹窗中允许调试。", 13, MUTED));
+        adbProgress = text("", 14, INK);
+        adbProgress.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        accessibility.addView(adbProgress);
+        accessibility.addView(button("打开系统无障碍设置", false,
+                v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))),
+                new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout about = card(body);
+        heading(about, "关于秒杀助手");
+        String version = "未知";
+        try {
+            version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (PackageManager.NameNotFoundException ignored) {
+            // The package manager normally has the manifest for this process.
+        }
+        about.addView(text("版本 " + version, 15, MUTED));
+        updateSettingsStatus();
+    }
+
+    private void updateSettingsStatus() {
+        boolean connected = TapService.connected != null;
+        String state = accessibilityStatus(connected);
+        if (!android.text.TextUtils.equals(settingsServiceStatus.getText(), state)) {
+            settingsServiceStatus.setText(state);
+            settingsServiceStatus.setTextColor(connected ? 0xff176744 : accessibilityEnabled ? MUTED : 0xffa22521);
+        }
+        if (connected) AdbAccessibility.clearResult();
+        AdbAccessibility.Progress progress = AdbAccessibility.progress();
+        adbEnable.setEnabled(!connected && !progress.running);
+        if (!android.text.TextUtils.equals(adbProgress.getText(), progress.message)) {
+            adbProgress.setText(progress.message);
+        }
+        adbProgress.setVisibility(progress.message.isEmpty() ? View.GONE : View.VISIBLE);
     }
 
     private void buildScreenPage(LinearLayout page) {
@@ -318,17 +388,23 @@ public final class MainActivity extends Activity {
         updateStatus();
     }
 
-    private void switchTo(boolean next) {
-        if (testing == next) return;
+    private void switchTo(Page next) {
+        if (page == next) return;
         rememberPage();
-        testing = next;
+        page = next;
+        if (next != Page.SETTINGS) workPage = next;
         build();
     }
 
+    @Override public void onBackPressed() {
+        if (page == Page.SETTINGS) switchTo(workPage);
+        else super.onBackPressed();
+    }
+
     private void rememberPage() {
-        if (testing) {
+        if (page == Page.GRID) {
             testScroll = scroll.getScrollY();
-        } else {
+        } else if (page == Page.SCREEN) {
             screenScroll = scroll.getScrollY();
             draftTarget = value(target);
             draftAdvance = value(advance);
@@ -506,7 +582,7 @@ public final class MainActivity extends Activity {
     }
 
     private void updateSaveBar() {
-        if (testing || taskMode < 0 || stopTime == null) return;
+        if (page != Page.SCREEN || taskMode < 0 || stopTime == null) return;
         boolean saved = store.hasPreset(taskName);
         boolean dirty = true;
         if (saved) {
@@ -581,8 +657,7 @@ public final class MainActivity extends Activity {
 
     private void updateAccessibilityStatus(boolean connected) {
         boolean warning = !connected && !accessibilityEnabled;
-        String state = connected ? "无障碍 · 已启用"
-                : warning ? "⚠ 无障碍未启用" : "无障碍 · 正在连接";
+        String state = accessibilityStatus(connected);
         if (android.text.TextUtils.equals(state, serviceHint.getText())) return;
 
         serviceHint.setText(state);
@@ -592,8 +667,14 @@ public final class MainActivity extends Activity {
         background.setColor(warning ? 0xffffe8e5 : connected ? 0xffe7f4ec : 0xffe8eef7);
         if (warning) background.setStroke(dp(1), 0xffdf8e85);
         accessibilityBanner.setBackground(background);
+        accessibilitySettings.setVisibility(connected ? View.GONE : View.VISIBLE);
         accessibilitySettings.setTextColor(warning ? WHITE : BLUE);
         accessibilitySettings.setBackgroundTintList(ColorStateList.valueOf(warning ? 0xffa22521 : 0xffe6edff));
+    }
+
+    private String accessibilityStatus(boolean connected) {
+        if (connected) return "无障碍 · 已启用";
+        return accessibilityEnabled ? "无障碍 · 正在连接" : "⚠ 无障碍未启用";
     }
 
     private void showLog() {
