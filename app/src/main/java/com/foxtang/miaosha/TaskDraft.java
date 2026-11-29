@@ -3,6 +3,7 @@ package com.foxtang.miaosha;
 import java.util.function.Predicate;
 
 final class TaskDraft {
+    static final int MAX_NAME_LENGTH = 40;
     final String name;
     final boolean timed;
     final String target, advance, stop;
@@ -17,7 +18,7 @@ final class TaskDraft {
 
     static String creationName(String input, long now, Predicate<String> exists) {
         String name = input.trim();
-        if (name.length() > 40) throw new IllegalArgumentException("任务名称最多 40 个字符");
+        if (name.length() > MAX_NAME_LENGTH) throw new IllegalArgumentException("任务名称最多 40 个字符");
         if (!name.isEmpty()) {
             if (exists.test(name)) throw new IllegalArgumentException("已有同名任务，请换一个名称");
             return name;

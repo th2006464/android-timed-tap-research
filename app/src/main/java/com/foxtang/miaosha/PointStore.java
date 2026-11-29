@@ -31,9 +31,7 @@ final class PointStore {
         try {
             JSONArray rows = new JSONArray(prefs.getString(key, "[]"));
             for (int i = 0; i < rows.length() && i < TapSequence.MAX_POINTS; i++) {
-                JSONArray p = rows.getJSONArray(i);
-                points.add(new TapSequence.Point(p.getInt(0), p.getInt(1), p.getInt(2),
-                        p.getInt(3), p.getInt(4), p.getInt(5)));
+                points.add(decodePoint(rows.getJSONArray(i)));
             }
         } catch (JSONException | IllegalArgumentException badPreset) {
             points.clear();
@@ -42,16 +40,21 @@ final class PointStore {
     }
 
     void save(List<TapSequence.Point> points) {
-        prefs.edit().putString(SCREEN_POINTS, encodePoints(points)).apply();
+        prefs.edit().putString(SCREEN_POINTS, encodePoints(points).toString()).apply();
     }
 
-    private String encodePoints(List<TapSequence.Point> points) {
+    static TapSequence.Point decodePoint(JSONArray p) throws JSONException {
+        return new TapSequence.Point(p.getInt(0), p.getInt(1), p.getInt(2), p.getInt(3),
+                p.getInt(4), p.getInt(5));
+    }
+
+    static JSONArray encodePoints(List<TapSequence.Point> points) {
         JSONArray rows = new JSONArray();
         for (TapSequence.Point p : points) {
             rows.put(new JSONArray().put(p.x).put(p.y).put(p.width).put(p.height)
                     .put(p.interval).put(p.count));
         }
-        return rows.toString();
+        return rows;
     }
 
     List<String> presetNames() {
@@ -84,8 +87,8 @@ final class PointStore {
     }
 
     void openDraft(TaskDraft draft, List<TapSequence.Point> points, String selected) {
-        prefs.edit().putString(DRAFT, encodeDraft(draft)).putString(SCREEN_POINTS, encodePoints(points))
-                .putString(SELECTED, selected).apply();
+        prefs.edit().putString(DRAFT, encodeDraft(draft))
+                .putString(SCREEN_POINTS, encodePoints(points).toString()).putString(SELECTED, selected).apply();
     }
 
     private String encodeDraft(TaskDraft draft) {
@@ -94,15 +97,26 @@ final class PointStore {
     }
 
     void savePreset(String name, List<TapSequence.Point> points, TapTask task) {
-        JSONArray settings = new JSONArray().put(task.timed).put(task.target)
-                .put(task.advance);
-        SharedPreferences.Editor edit = prefs.edit()
-                .putString(PRESET_PREFIX + name, encodePoints(points))
-                .putString(STOP_PREFIX + name, task.stop)
-                .putString(TASK_PREFIX + name, settings.toString())
-                .putString(SELECTED, name);
+        SharedPreferences.Editor edit = writePreset(name, points, task).putString(SELECTED, name);
         if (task.timed) edit.putInt("advance", task.advance);
         edit.apply();
+    }
+
+    String importPreset(SharedTask shared) {
+        TaskDraft draft = loadDraft();
+        String name = SharedTask.availableName(shared.name,
+                candidate -> hasPreset(candidate) || (draft != null && draft.name.equals(candidate)));
+        writePreset(name, shared.points, shared.task).apply();
+        return name;
+    }
+
+    private SharedPreferences.Editor writePreset(String name, List<TapSequence.Point> points, TapTask task) {
+        JSONArray settings = new JSONArray().put(task.timed).put(task.target)
+                .put(task.advance);
+        return prefs.edit()
+                .putString(PRESET_PREFIX + name, encodePoints(points).toString())
+                .putString(STOP_PREFIX + name, task.stop)
+                .putString(TASK_PREFIX + name, settings.toString());
     }
 
     TapTask loadTask(String name) {
@@ -142,7 +156,7 @@ final class PointStore {
     }
 
     boolean matchesPreset(String name, List<TapSequence.Point> points, TapTask task) {
-        if (!encodePoints(points).equals(prefs.getString(PRESET_PREFIX + name, null))) return false;
+        if (!encodePoints(points).toString().equals(prefs.getString(PRESET_PREFIX + name, null))) return false;
         TapTask saved = loadTask(name);
         return saved.timed == task.timed && saved.stop.equals(task.stop)
                 && (!task.timed || (saved.advance == task.advance && saved.target.equals(task.target)));

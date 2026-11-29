@@ -2,6 +2,8 @@ package com.foxtang.miaosha;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -9,6 +11,7 @@ import android.content.res.ColorStateList;
 import android.database.ContentObserver;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -29,6 +32,8 @@ import android.widget.ScrollView;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -40,6 +45,7 @@ public final class MainActivity extends Activity {
     private static final int MUTED = 0xff455971;
     private static final int BLUE = 0xff254fc2;
     private static final int WHITE = 0xffffffff;
+    private static final int IMPORT_TASK = 71;
     private static final String AUTO_ENABLE_ACCESSIBILITY = "autoEnableAccessibility";
     private enum Page { SCREEN, GRID, SETTINGS }
 
@@ -379,6 +385,7 @@ public final class MainActivity extends Activity {
         LinearLayout savedHeader = new LinearLayout(this);
         savedHeader.setGravity(Gravity.CENTER_VERTICAL);
         heading(savedHeader, "已保存的任务").setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        savedHeader.addView(taskAction("导入", false, v -> chooseTaskFile()));
         savedHeader.addView(button("＋ 创建任务", true, v -> createTask()));
         saved.addView(savedHeader);
         taskList = column();
@@ -574,10 +581,66 @@ public final class MainActivity extends Activity {
             summary.addView(text(details, 12, MUTED));
             if (selected) summary.addView(text("当前侧栏任务", 12, BLUE));
             row.addView(summary, new LinearLayout.LayoutParams(0, -2, 1));
-            row.addView(button("加载", selected, v -> selectSavedTask(name)));
-            row.addView(button("删除", false, v -> deleteTask(name)));
+            row.addView(taskAction("加载", selected, v -> selectSavedTask(name)));
+            row.addView(taskAction("分享", false, v -> sharePreset(name)));
+            row.addView(taskAction("删除", false, v -> deleteTask(name)));
             taskList.addView(row);
         }
+    }
+
+    private void sharePreset(String name) {
+        if (screenPlanLocked()) return;
+        try {
+            Uri file = TaskShareProvider.createShare(this,
+                    new SharedTask(name, store.loadTask(name), store.loadPreset(name)));
+            Intent send = new Intent(Intent.ACTION_SEND).setType(TaskShareProvider.MIME_TYPE)
+                    .putExtra(Intent.EXTRA_STREAM, file).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            send.setClipData(ClipData.newRawUri(name, file));
+            startActivity(Intent.createChooser(send, "分享任务配置"));
+        } catch (IOException error) {
+            toast(error.getMessage());
+        } catch (ActivityNotFoundException error) {
+            toast("系统中没有可分享文件的应用");
+        }
+    }
+
+    private void chooseTaskFile() {
+        if (screenPlanLocked()) return;
+        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+        try {
+            startActivityForResult(pick, IMPORT_TASK);
+        } catch (ActivityNotFoundException error) {
+            toast("系统文件选择器不可用");
+        }
+    }
+
+    @Override protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != IMPORT_TASK || result != RESULT_OK || data == null) return;
+        Uri file = data.getData();
+        if (file == null || !"content".equals(file.getScheme())) {
+            toast("无法读取所选文件");
+            return;
+        }
+        new Thread(() -> importTaskFile(file), "import-task-file").start();
+    }
+
+    private void importTaskFile(Uri file) {
+        SharedTask task;
+        try (InputStream input = getContentResolver().openInputStream(file)) {
+            if (input == null) throw new IOException("无法打开所选文件");
+            task = SharedTask.read(input);
+        } catch (IOException | IllegalArgumentException | SecurityException error) {
+            String message = error instanceof SecurityException || error.getMessage() == null
+                    ? "无法读取所选文件" : error.getMessage();
+            ui.post(() -> showImportResult(message));
+            return;
+        }
+        ui.post(() -> showImportResult("已导入 · " + store.importPreset(task)));
+    }
+
+    private void showImportResult(String message) {
+        if (!isFinishing() && !isDestroyed()) toast(message);
     }
 
     private void refreshTaskPanel() {
@@ -964,6 +1027,14 @@ public final class MainActivity extends Activity {
         view.setMinimumHeight(dp(46));
         view.setOnClickListener(listener);
         return view;
+    }
+
+    private Button taskAction(String label, boolean primary, View.OnClickListener listener) {
+        Button action = button(label, primary, listener);
+        action.setMinWidth(dp(52));
+        action.setMinimumWidth(dp(52));
+        action.setPadding(dp(7), action.getPaddingTop(), dp(7), action.getPaddingBottom());
+        return action;
     }
 
     private void addEqual(LinearLayout row, Button button) {
