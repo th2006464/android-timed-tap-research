@@ -12,6 +12,9 @@ public final class SequenceTest {
         check(TaskTime.countdown(60_001).equals("01:01"));
         check(TaskTime.countdown(3_600_000).equals("01:00:00"));
         check(TaskTime.countdown(-10).equals("00:00"));
+        check(TaskTime.secondsRemaining(7_001) == 8);
+        check(TaskTime.secondsRemaining(8_000) == 8);
+        check(TaskTime.secondsRemaining(0) == 0);
         check(TapSequence.firstPress(36_000_000, 100) == 35_999_900);
         rejects(() -> TapSequence.firstPress(36_000_000, 150));
         rejects(() -> TapSequence.firstPress(36_000_000, -100));
@@ -82,7 +85,9 @@ public final class SequenceTest {
         check(custom.get(2).offset == 700);
         check(custom.get(3).offset == 900);
         TapSequence.Cursor once = new TapSequence.Cursor(custom);
-        check(once.advance() && once.advance() && once.advance() && !once.advance());
+        check(once.followingOffset() == 350 && once.offset() == 0);
+        check(once.advance() && once.advance() && once.advance());
+        check(once.followingOffset() == -1 && !once.advance());
         List<TapSequence.Step> withContinuous = TapSequence.plan(Arrays.asList(
                 new TapSequence.Point(1, 1, 0, 0, 200, 2),
                 new TapSequence.Point(2, 2, 0, 0, 100, 0),
@@ -93,6 +98,7 @@ public final class SequenceTest {
         for (int i = 0; i < 110; i++) {
             check(continuous.step().pointIndex == 1);
             check(continuous.offset() == 400 + i * 100L);
+            check(continuous.followingOffset() == 500 + i * 100L);
             check(continuous.advance());
         }
         check(TapSequence.cell(0, 500, 50) == 0);

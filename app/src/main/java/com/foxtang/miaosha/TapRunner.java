@@ -59,6 +59,13 @@ final class TapRunner {
         return Math.max(0, firstUptime - SystemClock.uptimeMillis());
     }
 
+    long remainingBeforeNext() {
+        if (cursor == null) return -1;
+        long offset = pendingTimeout == null ? cursor.offset() : cursor.followingOffset();
+        if (offset < 0 || (stopTime != 0 && firstWallTime + offset >= stopTime)) return -1;
+        return Math.max(0, firstUptime + offset - SystemClock.uptimeMillis());
+    }
+
     boolean isPaused() {
         return pausedAt >= 0;
     }

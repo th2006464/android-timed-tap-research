@@ -123,7 +123,13 @@ public final class TapService extends AccessibilityService {
     String clockStatus() {
         if (!runner.isActive()) return "";
         if (runner.isPaused()) return "已暂停";
-        if (firstGestureSent) return "运行中";
+        if (firstGestureSent) {
+            if (scheduledFirstPress == 0) {
+                long remaining = runner.remainingBeforeNext();
+                if (remaining >= 0) return "运行中 · " + TaskTime.secondsRemaining(remaining) + "s";
+            }
+            return "运行中";
+        }
         if (scheduledFirstPress == 0) return "待执行";
         return "待执行 " + TaskTime.countdown(runner.remainingBeforeFirst());
     }

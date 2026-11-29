@@ -66,6 +66,12 @@ final class TapSequence {
             return step().offset + continuousOffset;
         }
 
+        long followingOffset() {
+            Point point = step().point;
+            if (point.count == 0) return offset() + point.interval;
+            return index + 1 < steps.size() ? steps.get(index + 1).offset : -1;
+        }
+
         boolean advance() {
             Point point = step().point;
             if (point.count == 0) {

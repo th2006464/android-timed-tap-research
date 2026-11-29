@@ -90,9 +90,13 @@ final class TaskTime {
         return (first < now ? "前一日 " : "次日 ") + time;
     }
 
-    static String countdown(long remainingMillis) {
+    static long secondsRemaining(long remainingMillis) {
         long millis = Math.max(0, remainingMillis);
-        long seconds = millis / 1000 + (millis % 1000 == 0 ? 0 : 1);
+        return millis / 1000 + (millis % 1000 == 0 ? 0 : 1);
+    }
+
+    static String countdown(long remainingMillis) {
+        long seconds = secondsRemaining(remainingMillis);
         if (seconds >= 3600) {
             return String.format(Locale.US, "%02d:%02d:%02d",
                     seconds / 3600, seconds / 60 % 60, seconds % 60);
