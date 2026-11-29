@@ -122,14 +122,19 @@ final class PointStore {
     void deleteTask(String name) {
         SharedPreferences.Editor edit = prefs.edit().remove(PRESET_PREFIX + name)
                 .remove(STOP_PREFIX + name).remove(TASK_PREFIX + name);
-        if (name.equals(selectedTask())) edit.remove(SELECTED);
+        boolean selected = name.equals(selectedTask());
+        if (selected) edit.remove(SELECTED);
         TaskDraft draft = loadDraft();
-        if (draft != null && name.equals(draft.name)) edit.remove(DRAFT);
+        if (draft == null ? selected : name.equals(draft.name)) edit.remove(DRAFT).remove(SCREEN_POINTS);
         edit.apply();
     }
 
     String selectedTask() {
         return prefs.getString(SELECTED, "");
+    }
+
+    boolean hasCurrentTask() {
+        return loadDraft() != null || !selectedTask().isEmpty();
     }
 
     List<TapSequence.Point> loadPreset(String name) {

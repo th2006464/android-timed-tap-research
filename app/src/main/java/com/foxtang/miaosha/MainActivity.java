@@ -51,7 +51,7 @@ public final class MainActivity extends Activity {
     private boolean accessibilityEnabled;
     private int taskMode = -1;
     private String taskName = "";
-    private LinearLayout taskList, taskEditor, timedSettings, stopShortcuts;
+    private LinearLayout taskList, currentTaskCard, taskEditor, timedSettings, stopShortcuts;
     private TextView taskModeLabel, stopLabel;
     private LinearLayout screenOptions, pointPanel, saveBar;
     private TextView saveState;
@@ -61,6 +61,7 @@ public final class MainActivity extends Activity {
     private TextView clock, status, serviceHint, preview, log;
     private EditText target, advance, stopTime;
     private Button accessibilitySettings;
+    private Button overlayToggle;
     private Button adbEnable;
     private TextView settingsServiceStatus, adbProgress;
     private LinearLayout accessibilityBanner;
@@ -181,6 +182,7 @@ public final class MainActivity extends Activity {
         addEqual(tabs, button("测试网格", page == Page.GRID, v -> switchTo(Page.GRID)));
         addEqual(tabs, button("设置", page == Page.SETTINGS, v -> switchTo(Page.SETTINGS)));
         shell.addView(tabs);
+        if (page == Page.SCREEN) addOverlayToggle(shell);
 
         FrameLayout content = new FrameLayout(this);
         shell.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -238,6 +240,30 @@ public final class MainActivity extends Activity {
         params.setMargins(dp(18), dp(7), dp(18), 0);
         shell.addView(row, params);
         accessibilityBanner = row;
+    }
+
+    private void addOverlayToggle(LinearLayout shell) {
+        overlayToggle = button("", false, v -> {
+            TapService service = TapService.connected;
+            if (service != null && service.overlaysVisible()) {
+                if (screenPlanLocked()) return;
+                service.hideOverlays();
+            } else {
+                openPointTools();
+            }
+            updateOverlayToggle();
+        });
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-1, -2);
+        params.setMargins(dp(18), 0, dp(18), 0);
+        shell.addView(overlayToggle, params);
+        updateOverlayToggle();
+    }
+
+    private void updateOverlayToggle() {
+        TapService service = TapService.connected;
+        String label = service != null && service.overlaysVisible()
+                ? "隐藏悬浮工具和点位" : "显示悬浮工具和点位";
+        if (!android.text.TextUtils.equals(overlayToggle.getText(), label)) overlayToggle.setText(label);
     }
 
     private boolean isTapServiceEnabled() {
@@ -312,15 +338,18 @@ public final class MainActivity extends Activity {
         page.addView(text("设备本地时间", 13, MUTED));
 
         LinearLayout saved = card(page);
-        heading(saved, "已保存的任务");
+        LinearLayout savedHeader = new LinearLayout(this);
+        savedHeader.setGravity(Gravity.CENTER_VERTICAL);
+        heading(savedHeader, "已保存的任务").setLayoutParams(new LinearLayout.LayoutParams(0, -2, 1));
+        savedHeader.addView(button("＋ 创建任务", true, v -> createTask()));
+        saved.addView(savedHeader);
         taskList = column();
         saved.addView(taskList);
 
-        LinearLayout panel = card(page);
-        heading(panel, "任务面板");
-        panel.addView(button("＋ 创建任务", true, v -> createTask()));
+        currentTaskCard = card(page);
+        heading(currentTaskCard, "当前任务");
         taskEditor = column();
-        panel.addView(taskEditor);
+        currentTaskCard.addView(taskEditor);
         taskModeLabel = text("", 17, INK);
         taskEditor.addView(taskModeLabel);
         timedSettings = column();
@@ -375,7 +404,7 @@ public final class MainActivity extends Activity {
 
         taskEditor.addView(text("切到目标 App，点侧栏 ▶ 保存并启动。", 13, MUTED));
         status = text("", 15, INK);
-        panel.addView(status);
+        currentTaskCard.addView(status);
         addScreenOptions(page);
 
         pointPanel = card(page);
@@ -423,9 +452,6 @@ public final class MainActivity extends Activity {
         heading(card, "屏幕选点");
         card.addView(button("创建悬浮点", false, v -> {
             if (openPointTools()) toast("切到目标 App，再点侧栏 ＋ 添加点位");
-        }));
-        card.addView(button("隐藏悬浮工具和点位", false, v -> {
-            if (!screenPlanLocked() && TapService.connected != null) TapService.connected.hideOverlays();
         }));
         card.addView(text("选点时可拖动已有编号。完成选点后，切回目标 App 可直接在侧栏暂停、继续或停止。", 13, MUTED));
     }
@@ -479,7 +505,6 @@ public final class MainActivity extends Activity {
     }
 
     private void beginNewTask(String name, boolean timed) {
-        if (TapService.connected != null) TapService.connected.hideOverlays();
         openTaskEditor(new TaskDraft(name, timed, quickTime(), String.valueOf(store.advance()), ""),
                 new ArrayList<>(), "");
     }
@@ -520,7 +545,7 @@ public final class MainActivity extends Activity {
     private void refreshTaskPanel() {
         refreshSavedTasks();
         int editorVisibility = taskMode < 0 ? View.GONE : View.VISIBLE;
-        taskEditor.setVisibility(editorVisibility);
+        currentTaskCard.setVisibility(editorVisibility);
         screenOptions.setVisibility(editorVisibility);
         pointPanel.setVisibility(editorVisibility);
         saveBar.setVisibility(editorVisibility);
@@ -546,10 +571,8 @@ public final class MainActivity extends Activity {
                     if (name.equals(taskName)) {
                         taskName = "";
                         taskMode = -1;
-                        if (TapService.connected != null && !TapService.connected.isActive()) {
-                            TapService.connected.hideOverlays();
-                        }
                     }
+                    if (TapService.connected != null) TapService.connected.refreshTaskOverlays();
                     refreshTaskPanel();
                 }).show();
     }
@@ -572,9 +595,14 @@ public final class MainActivity extends Activity {
         taskMode = draft.timed ? 1 : 0;
         points = newPoints;
         store.openDraft(draft, newPoints, selected);
-        if (TapService.connected != null) TapService.connected.refreshMarkers();
+        if (TapService.connected != null) TapService.connected.refreshTaskOverlays();
         refreshPoints();
         refreshTaskPanel();
+        ScrollView editorScroll = scroll;
+        View editor = currentTaskCard;
+        editorScroll.post(() -> {
+            if (scroll == editorScroll) editorScroll.smoothScrollTo(0, editor.getTop());
+        });
     }
 
     private TaskDraft draftFromFields() {
@@ -622,7 +650,6 @@ public final class MainActivity extends Activity {
         store.savePreset(taskName, current, task);
         updateSaveBar();
         toast("已保存 · " + taskName);
-        if (TapService.connected != null) openPointTools();
     }
 
     private void addGrid(LinearLayout page) {
@@ -653,6 +680,7 @@ public final class MainActivity extends Activity {
         TapService service = TapService.connected;
         status.setText(service == null ? "无障碍服务未连接" : service.status());
         if (serviceHint != null) updateAccessibilityStatus(service != null);
+        updateOverlayToggle();
     }
 
     private void updateAccessibilityStatus(boolean connected) {
@@ -871,11 +899,12 @@ public final class MainActivity extends Activity {
         return card;
     }
 
-    private void heading(LinearLayout parent, String title) {
+    private TextView heading(LinearLayout parent, String title) {
         TextView view = text(title, 19, INK);
         view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         view.setPadding(0, 0, 0, dp(5));
         parent.addView(view);
+        return view;
     }
 
     private TextView text(String value, int size, int color) {

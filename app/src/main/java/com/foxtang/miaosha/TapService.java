@@ -27,6 +27,7 @@ import android.widget.LinearLayout;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 public final class TapService extends AccessibilityService {
@@ -105,7 +106,7 @@ public final class TapService extends AccessibilityService {
         try {
             TaskDraft draft = store.loadDraft();
             String name = draft == null ? store.selectedTask() : draft.name;
-            if (name.isEmpty()) throw new IllegalArgumentException("请先在任务面板创建或加载任务");
+            if (name.isEmpty()) throw new IllegalArgumentException("请先创建或加载任务");
             List<TapSequence.Point> points = store.load();
             if (points.isEmpty()) throw new IllegalArgumentException("请先用侧栏 ＋ 添加点击点");
             TapTask task = draft == null ? store.loadTask(name) : draft.settings(store.advance());
@@ -232,6 +233,10 @@ public final class TapService extends AccessibilityService {
 
     private static final int BAR_WIDTH = 36;
     private static final int BUTTON_HEIGHT = 34;
+
+    boolean overlaysVisible() {
+        return toolbar != null || markers != null || floatingClock != null || picker != null;
+    }
 
     void showToolbar() {
         showMarkers();
@@ -404,7 +409,7 @@ public final class TapService extends AccessibilityService {
     }
 
     private void deleteLastPoint() {
-        if (isActive()) return;
+        if (isActive() || !store.hasCurrentTask()) return;
         List<TapSequence.Point> points = store.load();
         if (points.isEmpty()) return;
         points.remove(points.size() - 1);
@@ -414,6 +419,10 @@ public final class TapService extends AccessibilityService {
 
     private void showPicker() {
         if (picker != null || isActive()) return;
+        if (!store.hasCurrentTask()) {
+            Toast.makeText(this, "请先创建或加载任务，再添加点位", Toast.LENGTH_SHORT).show();
+            return;
+        }
         FrameLayout overlay = new FrameLayout(this);
         LinearLayout controls = new LinearLayout(this);
         controls.setBackgroundColor(0xff18283a);
@@ -453,9 +462,14 @@ public final class TapService extends AccessibilityService {
 
     void refreshMarkers() {
         if (markers == null) return;
-        markers.points = store.load();
+        markers.points = store.hasCurrentTask() ? store.load() : Collections.emptyList();
         markers.invalidate();
         refreshDragHandles();
+    }
+
+    void refreshTaskOverlays() {
+        hidePicker();
+        refreshMarkers();
     }
 
     private void refreshDragHandles() {
