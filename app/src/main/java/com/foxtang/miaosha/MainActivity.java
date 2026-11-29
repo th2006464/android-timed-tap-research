@@ -26,6 +26,7 @@ import android.widget.LinearLayout;
 import android.widget.RadioButton;
 import android.widget.RadioGroup;
 import android.widget.ScrollView;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.util.ArrayDeque;
@@ -39,6 +40,7 @@ public final class MainActivity extends Activity {
     private static final int MUTED = 0xff455971;
     private static final int BLUE = 0xff254fc2;
     private static final int WHITE = 0xffffffff;
+    private static final String AUTO_ENABLE_ACCESSIBILITY = "autoEnableAccessibility";
     private enum Page { SCREEN, GRID, SETTINGS }
 
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -49,6 +51,8 @@ public final class MainActivity extends Activity {
     private Page page = Page.SCREEN;
     private Page workPage = Page.SCREEN;
     private boolean accessibilityEnabled;
+    private boolean autoEnableAccessibility;
+    private boolean autoEnableAttempted;
     private int taskMode = -1;
     private String taskName = "";
     private LinearLayout taskList, currentTaskCard, taskEditor, timedSettings, stopShortcuts;
@@ -97,9 +101,13 @@ public final class MainActivity extends Activity {
     private final Runnable update = new Runnable() {
         @Override public void run() {
             long now = System.currentTimeMillis();
+            TapService service = TapService.connected;
+            if (service != null && !AdbAccessibility.progress().message.isEmpty()) {
+                AdbAccessibility.clearResult();
+            }
+            tryAutoEnableAccessibility();
             if (page == Page.SCREEN) {
                 clock.setText(TaskTime.clockText(now));
-                TapService service = TapService.connected;
                 floatingClock.update(now, service == null ? 0 : service.scheduledFirstPress(),
                         service == null ? "" : service.clockStatus());
                 updateFloatingClock();
@@ -114,6 +122,7 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         store = new PointStore(this);
+        autoEnableAccessibility = getPreferences(MODE_PRIVATE).getBoolean(AUTO_ENABLE_ACCESSIBILITY, false);
         TaskDraft draft = store.loadDraft();
         draftTarget = draft == null ? quickTime() : draft.target;
         draftAdvance = draft == null ? String.valueOf(store.advance()) : draft.advance;
@@ -158,6 +167,11 @@ public final class MainActivity extends Activity {
             refreshPoints();
         }
         update.run();
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        autoEnableAttempted = false;
     }
 
     @Override protected void onPause() {
@@ -277,6 +291,13 @@ public final class MainActivity extends Activity {
         return false;
     }
 
+    private void tryAutoEnableAccessibility() {
+        if (!autoEnableAccessibility || autoEnableAttempted || accessibilityEnabled
+                || TapService.connected != null) return;
+        autoEnableAttempted = true;
+        AdbAccessibility.start();
+    }
+
     private void addSettingsPage(LinearLayout body) {
         LinearLayout accessibility = card(body);
         heading(accessibility, "无障碍服务");
@@ -295,6 +316,24 @@ public final class MainActivity extends Activity {
         adbProgress = text("", 14, INK);
         adbProgress.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         accessibility.addView(adbProgress);
+
+        Switch automatic = new Switch(this);
+        automatic.setText("自动开启无障碍服务");
+        automatic.setTextColor(INK);
+        automatic.setTextSize(16);
+        automatic.setMinHeight(dp(48));
+        automatic.setChecked(autoEnableAccessibility);
+        automatic.setOnCheckedChangeListener((view, checked) -> {
+            autoEnableAccessibility = checked;
+            getPreferences(MODE_PRIVATE).edit().putBoolean(AUTO_ENABLE_ACCESSIBILITY, checked).apply();
+            if (checked) {
+                autoEnableAttempted = false;
+                tryAutoEnableAccessibility();
+            }
+            updateSettingsStatus();
+        });
+        accessibility.addView(automatic, new LinearLayout.LayoutParams(-1, -2));
+        accessibility.addView(text("打开或返回秒杀助手时，若服务未启用，会通过本机 ADB 尝试一次。", 13, MUTED));
         accessibility.addView(button("打开系统无障碍设置", false,
                 v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))),
                 new LinearLayout.LayoutParams(-1, -2));
@@ -318,7 +357,6 @@ public final class MainActivity extends Activity {
             settingsServiceStatus.setText(state);
             settingsServiceStatus.setTextColor(connected ? 0xff176744 : accessibilityEnabled ? MUTED : 0xffa22521);
         }
-        if (connected) AdbAccessibility.clearResult();
         AdbAccessibility.Progress progress = AdbAccessibility.progress();
         adbEnable.setEnabled(!connected && !progress.running);
         if (!android.text.TextUtils.equals(adbProgress.getText(), progress.message)) {
@@ -684,8 +722,10 @@ public final class MainActivity extends Activity {
     }
 
     private void updateAccessibilityStatus(boolean connected) {
-        boolean warning = !connected && !accessibilityEnabled;
-        String state = accessibilityStatus(connected);
+        boolean enabling = !connected && !accessibilityEnabled && autoEnableAttempted
+                && AdbAccessibility.progress().running;
+        boolean warning = !connected && !accessibilityEnabled && !enabling;
+        String state = enabling ? "无障碍 · 正在通过 ADB 启用" : accessibilityStatus(connected);
         if (android.text.TextUtils.equals(state, serviceHint.getText())) return;
 
         serviceHint.setText(state);
