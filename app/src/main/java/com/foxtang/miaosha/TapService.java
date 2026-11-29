@@ -101,18 +101,18 @@ public final class TapService extends AccessibilityService {
         runner.cancel();
     }
 
-    private void startSavedTask() {
-        String name = store.selectedTask();
-        if (name.isEmpty()) {
-            Toast.makeText(this, "请先在任务面板创建并保存任务", Toast.LENGTH_SHORT).show();
-            return;
-        }
+    private void startCurrentTask() {
         try {
-            TapTask task = store.loadTask(name);
-            long first = task.firstPress(System.currentTimeMillis());
-            arm(store.load(), first, task.stopAt(first), task.timed);
+            TaskDraft draft = store.loadDraft();
+            String name = draft == null ? store.selectedTask() : draft.name;
+            if (name.isEmpty()) throw new IllegalArgumentException("请先在任务面板创建或加载任务");
+            List<TapSequence.Point> points = store.load();
+            if (points.isEmpty()) throw new IllegalArgumentException("请先用侧栏 ＋ 添加点击点");
+            TapTask task = draft == null ? store.loadTask(name) : draft.settings(store.advance());
+            arm(name, points, task);
         } catch (IllegalArgumentException | IllegalStateException error) {
-            Toast.makeText(this, error.getMessage(), Toast.LENGTH_SHORT).show();
+            status = error.getMessage();
+            Toast.makeText(this, status, Toast.LENGTH_LONG).show();
         }
     }
 
@@ -128,7 +128,7 @@ public final class TapService extends AccessibilityService {
         return "待执行 " + TaskTime.countdown(runner.remainingBeforeFirst());
     }
 
-    private void arm(List<TapSequence.Point> points, long firstWallTime, long stopTime, boolean timed) {
+    private void arm(String name, List<TapSequence.Point> points, TapTask task) {
         if (isActive()) throw new IllegalStateException("请先取消当前任务");
         if (inFlight) throw new IllegalStateException("请等待上一手势结束");
         Point size = displaySize();
@@ -141,6 +141,10 @@ public final class TapService extends AccessibilityService {
         showToolbar();
         Point currentDock = clampDock(toolbarParams.x, toolbarParams.y, 3);
         Point dock = clearDock(currentDock, 3, points) ? currentDock : findControlDock(points, size);
+        long firstWallTime = task.firstPress(System.currentTimeMillis());
+        long stopTime = task.stopAt(firstWallTime);
+        boolean needsSave = !store.matchesPreset(name, points, task);
+        if (needsSave) store.savePreset(name, points, task);
         hidePicker();
         runner.start(steps, firstWallTime, stopTime, this::dispatch, failure -> {
             scheduledFirstPress = 0;
@@ -148,12 +152,16 @@ public final class TapService extends AccessibilityService {
             updateToolbar();
         });
         if (!isActive()) return;
-        scheduledFirstPress = timed ? firstWallTime : 0;
+        scheduledFirstPress = task.timed ? firstWallTime : 0;
         firstGestureSent = false;
         status = "已安排 · 首击 "
                 + TaskTime.plannedClock(firstWallTime, System.currentTimeMillis());
         updateToolbar();
         moveToolbar(dock);
+        if (needsSave) {
+            Toast.makeText(this, task.timed ? "已保存 · 等待定时执行" : "已保存 · 已启动",
+                    Toast.LENGTH_SHORT).show();
+        }
     }
 
     private boolean coversTap(TapSequence.Point target) {
@@ -225,7 +233,7 @@ public final class TapService extends AccessibilityService {
         if (toolbar != null) return;
         LinearLayout bar = verticalBar();
         editingControls = verticalBar();
-        editingControls.addView(iconButton("▶", "启动已选任务", v -> startSavedTask(), false));
+        editingControls.addView(iconButton("▶", "保存并启动当前任务", v -> startCurrentTask(), false));
         editingControls.addView(iconButton("＋", "加点", v -> showPicker(), false));
         editingControls.addView(iconButton("−", "撤销选点", v -> deleteLastPoint(), false));
         editingControls.addView(iconButton("×", "隐藏悬浮工具", v -> hideOverlays(), false));

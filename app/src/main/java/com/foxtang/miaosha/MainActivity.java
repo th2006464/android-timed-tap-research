@@ -23,6 +23,8 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -62,11 +64,21 @@ public final class MainActivity extends Activity {
     private LinearLayout rows;
     private TapGrid grid;
 
-    private final android.content.SharedPreferences.OnSharedPreferenceChangeListener screenPointChanges =
+    private final Runnable savedTasksUpdate = () -> {
+        if (testing) return;
+        refreshSavedTasks();
+        updateSaveBar();
+    };
+
+    private final android.content.SharedPreferences.OnSharedPreferenceChangeListener taskChanges =
             (prefs, key) -> {
-                if (!testing && PointStore.SCREEN_POINTS.equals(key)) {
+                if (testing) return;
+                if (PointStore.SCREEN_POINTS.equals(key)) {
                     points = store.load();
                     refreshPoints();
+                } else if (PointStore.savedTasksChanged(key)) {
+                    ui.removeCallbacks(savedTasksUpdate);
+                    ui.post(savedTasksUpdate);
                 }
             };
 
@@ -88,14 +100,16 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         store = new PointStore(this);
-        draftTarget = state == null ? quickTime() : state.getString("target", quickTime());
-        draftAdvance = state == null ? String.valueOf(store.advance())
-                : state.getString("advance", String.valueOf(store.advance()));
-        draftStop = state == null ? "" : state.getString("stop", "");
+        TaskDraft draft = store.loadDraft();
+        draftTarget = draft == null ? quickTime() : draft.target;
+        draftAdvance = draft == null ? String.valueOf(store.advance()) : draft.advance;
+        draftStop = draft == null ? "" : draft.stop;
+        if (draft != null) {
+            taskName = draft.name;
+            taskMode = draft.timed ? 1 : 0;
+        }
         if (state != null) {
             testing = state.getBoolean("testing");
-            taskMode = state.getInt("taskMode", -1);
-            taskName = state.getString("taskName", "");
             testScroll = state.getInt("testScroll");
             screenScroll = state.getInt("screenScroll");
         }
@@ -110,11 +124,6 @@ public final class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle state) {
         rememberPage();
         state.putBoolean("testing", testing);
-        state.putInt("taskMode", taskMode);
-        state.putString("taskName", taskName);
-        state.putString("target", draftTarget);
-        state.putString("advance", draftAdvance);
-        state.putString("stop", draftStop);
         state.putInt("testScroll", testScroll);
         state.putInt("screenScroll", screenScroll);
         super.onSaveInstanceState(state);
@@ -124,9 +133,10 @@ public final class MainActivity extends Activity {
         super.onResume();
         accessibilityEnabled = isTapServiceEnabled();
         TapService.setAppForeground(true);
-        store.watchScreenPoints(screenPointChanges);
+        store.watchChanges(taskChanges);
         if (!testing) {
             points = store.load();
+            refreshSavedTasks();
             refreshPoints();
         }
         update.run();
@@ -134,8 +144,9 @@ public final class MainActivity extends Activity {
 
     @Override protected void onPause() {
         ui.removeCallbacks(update);
+        ui.removeCallbacks(savedTasksUpdate);
         TapService.setAppForeground(false);
-        store.unwatchScreenPoints(screenPointChanges);
+        store.unwatchChanges(taskChanges);
         super.onPause();
     }
 
@@ -272,6 +283,7 @@ public final class MainActivity extends Activity {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
                 updatePreview();
+                if (taskMode >= 0) store.saveDraft(draftFromFields());
                 updateSaveBar();
             }
             @Override public void afterTextChanged(android.text.Editable e) {}
@@ -291,7 +303,7 @@ public final class MainActivity extends Activity {
         addEqual(stopShortcuts, button("1 分钟后", false, v -> setStopShortcut(60)));
         taskEditor.addView(stopShortcuts);
 
-        taskEditor.addView(text("保存后，切到目标 App，用悬浮侧栏启动、暂停或停止。", 13, MUTED));
+        taskEditor.addView(text("切到目标 App，点侧栏 ▶ 保存并启动。", 13, MUTED));
         status = text("", 15, INK);
         panel.addView(status);
         addScreenOptions(page);
@@ -354,25 +366,49 @@ public final class MainActivity extends Activity {
 
     private void createTask() {
         if (screenPlanLocked()) return;
-        new AlertDialog.Builder(this).setTitle("选择任务类型")
-                .setItems(new String[] {"手动运行", "定时开始"}, (dialog, mode) -> beginNewTask(mode))
-                .setNegativeButton("取消", null).show();
+        LinearLayout fields = column();
+        fields.setPadding(dp(24), 0, dp(24), 0);
+        EditText nameInput = input(false, "");
+        nameInput.setSingleLine(true);
+        nameInput.setHint("任务名称（留空使用创建时间）");
+        fields.addView(nameInput);
+        RadioGroup modes = new RadioGroup(this);
+        RadioButton manual = new RadioButton(this);
+        manual.setId(View.generateViewId());
+        manual.setText("手动运行");
+        RadioButton timed = new RadioButton(this);
+        timed.setId(View.generateViewId());
+        timed.setText("定时开始");
+        modes.addView(manual);
+        modes.addView(timed);
+        modes.check(manual.getId());
+        fields.addView(modes);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("创建任务").setView(fields)
+                .setNegativeButton("取消", null).setPositiveButton("创建", null).create();
+        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(v -> {
+                    if (screenPlanLocked()) return;
+                    String name;
+                    try {
+                        name = TaskDraft.creationName(value(nameInput), System.currentTimeMillis(),
+                                store::hasPreset);
+                    } catch (IllegalArgumentException invalidName) {
+                        nameInput.setError(invalidName.getMessage());
+                        return;
+                    }
+                    beginNewTask(name, modes.getCheckedRadioButtonId() == timed.getId());
+                    dialog.dismiss();
+                }));
+        dialog.show();
     }
 
-    private void beginNewTask(int mode) {
-        if (screenPlanLocked()) return;
-        taskMode = mode;
-        taskName = "";
-        store.selectTask("");
+    private void beginNewTask(String name, boolean timed) {
         if (TapService.connected != null) TapService.connected.hideOverlays();
-        points = new ArrayList<>();
-        savePoints();
-        target.setText(quickTime());
-        stopTime.setText("");
-        refreshTaskPanel();
+        openTaskEditor(new TaskDraft(name, timed, quickTime(), String.valueOf(store.advance()), ""),
+                new ArrayList<>(), "");
     }
 
-    private void refreshTaskPanel() {
+    private void refreshSavedTasks() {
         taskList.removeAllViews();
         List<String> names = store.presetNames();
         if (names.isEmpty()) taskList.addView(text("尚未保存任务", 14, MUTED));
@@ -403,6 +439,10 @@ public final class MainActivity extends Activity {
             row.addView(button("删除", false, v -> deleteTask(name)));
             taskList.addView(row);
         }
+    }
+
+    private void refreshTaskPanel() {
+        refreshSavedTasks();
         int editorVisibility = taskMode < 0 ? View.GONE : View.VISIBLE;
         taskEditor.setVisibility(editorVisibility);
         screenOptions.setVisibility(editorVisibility);
@@ -416,8 +456,7 @@ public final class MainActivity extends Activity {
                 : InputType.TYPE_CLASS_NUMBER);
         stopTime.setHint(taskMode == 1 ? "时:分或时:分:秒，可留空" : "留空时按点位次数执行");
         stopTime.setSingleLine(true);
-        taskModeLabel.setText((taskName.isEmpty() ? "新任务" : taskName)
-                + (taskMode == 1 ? " · 定时开始" : " · 手动运行"));
+        taskModeLabel.setText(taskName + (taskMode == 1 ? " · 定时开始" : " · 手动运行"));
         updateSaveBar();
     }
 
@@ -426,6 +465,7 @@ public final class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("删除任务？").setMessage(name)
                 .setNegativeButton("取消", null)
                 .setPositiveButton("删除", (dialog, which) -> {
+                    if (screenPlanLocked()) return;
                     store.deleteTask(name);
                     if (name.equals(taskName)) {
                         taskName = "";
@@ -441,42 +481,42 @@ public final class MainActivity extends Activity {
     private void selectSavedTask(String name) {
         if (screenPlanLocked()) return;
         TapTask config = store.loadTask(name);
-        taskName = name;
-        taskMode = config.timed ? 1 : 0;
-        target.setText(config.target.isEmpty() ? quickTime() : config.target);
-        advance.setText(String.valueOf(config.advance));
-        stopTime.setText(config.stop);
-        points = store.loadPreset(name);
-        store.selectTask(name);
-        savePoints();
-        refreshTaskPanel();
+        openTaskEditor(new TaskDraft(name, config.timed,
+                config.target.isEmpty() ? quickTime() : config.target,
+                String.valueOf(config.advance), config.stop), store.loadPreset(name), name);
         openPointTools();
     }
 
-    private TapTask taskFromFields() {
-        boolean timed = taskMode == 1;
-        int lead = timed ? number(advance) : store.advance();
-        String targetText = timed ? TaskTime.normalizeTime(value(target)) : "";
-        String stop = value(stopTime);
-        if (timed && !stop.isEmpty()) stop = TaskTime.normalizeTime(stop);
-        return new TapTask(timed, targetText, lead, stop);
+    private void openTaskEditor(TaskDraft draft, List<TapSequence.Point> newPoints, String selected) {
+        taskMode = -1;
+        target.setText(draft.target);
+        advance.setText(draft.advance);
+        stopTime.setText(draft.stop);
+        taskName = draft.name;
+        taskMode = draft.timed ? 1 : 0;
+        points = newPoints;
+        store.openDraft(draft, newPoints, selected);
+        if (TapService.connected != null) TapService.connected.refreshMarkers();
+        refreshPoints();
+        refreshTaskPanel();
+    }
+
+    private TaskDraft draftFromFields() {
+        return new TaskDraft(taskName, taskMode == 1, value(target), value(advance), value(stopTime));
     }
 
     private void updateSaveBar() {
         if (testing || taskMode < 0 || stopTime == null) return;
-        boolean dirty = taskName.isEmpty() || !store.hasSavedPoints(taskName, points);
-        if (!dirty) {
-            TapTask saved = store.loadTask(taskName);
+        boolean saved = store.hasPreset(taskName);
+        boolean dirty = true;
+        if (saved) {
             try {
-                TapTask draft = taskFromFields();
-                dirty = saved.timed != draft.timed || !saved.stop.equals(draft.stop)
-                        || (draft.timed && (saved.advance != draft.advance
-                                || !saved.target.equals(draft.target)));
+                dirty = !store.matchesPreset(taskName, points, draftFromFields().settings(store.advance()));
             } catch (IllegalArgumentException invalidInput) {
-                dirty = true;
+                // An unfinished field remains unsaved.
             }
         }
-        String state = taskName.isEmpty() ? "新任务 · 未保存" : dirty ? "未保存的改动" : "已保存";
+        String state = !saved ? "新任务 · 未保存" : dirty ? "未保存的改动" : "已保存";
         if (!android.text.TextUtils.equals(saveState.getText(), state)) {
             saveState.setText(state);
             saveState.setTextColor(dirty ? 0xffa04a18 : 0xff176744);
@@ -484,6 +524,7 @@ public final class MainActivity extends Activity {
     }
 
     private void savePreset() {
+        if (screenPlanLocked()) return;
         List<TapSequence.Point> current = store.load();
         if (current.isEmpty()) {
             toast("请先添加点击点");
@@ -491,7 +532,7 @@ public final class MainActivity extends Activity {
         }
         TapTask task;
         try {
-            task = taskFromFields();
+            task = draftFromFields().settings(store.advance());
             long first = task.timed ? task.plannedFirst(System.currentTimeMillis()) : 0;
             task.stopAt(first);
             if (task.timed) {
@@ -502,38 +543,10 @@ public final class MainActivity extends Activity {
             toast(error.getMessage());
             return;
         }
-        EditText nameInput = input(false, taskName);
-        nameInput.setSingleLine(true);
-        nameInput.setHint("例如：商品详情页");
-        LinearLayout fields = column();
-        fields.setPadding(dp(20), 0, dp(20), 0);
-        fields.addView(nameInput);
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("保存任务").setView(fields)
-                .setNegativeButton("取消", null).setPositiveButton("保存", null).create();
-        dialog.setOnShowListener(ignored -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-                .setOnClickListener(v -> {
-                    String name = value(nameInput);
-                    if (name.isEmpty() || name.length() > 40) {
-                        toast("请输入 1–40 个字符的方案名称");
-                        return;
-                    }
-                    Runnable save = () -> {
-                        store.savePreset(name, current, task);
-                        taskName = name;
-                        refreshTaskPanel();
-                        dialog.dismiss();
-                        toast("已保存 · " + name);
-                        if (TapService.connected != null) openPointTools();
-                    };
-                    if (!name.equals(taskName) && store.presetNames().contains(name)) {
-                        new AlertDialog.Builder(this).setTitle("覆盖同名方案？")
-                                .setNegativeButton("取消", null)
-                                .setPositiveButton("覆盖", (d, which) -> save.run()).show();
-                    } else {
-                        save.run();
-                    }
-                }));
-        dialog.show();
+        store.savePreset(taskName, current, task);
+        updateSaveBar();
+        toast("已保存 · " + taskName);
+        if (TapService.connected != null) openPointTools();
     }
 
     private void addGrid(LinearLayout page) {

@@ -2,6 +2,8 @@
 
 Android 7.0 及以上的屏幕点位工具。支持保存手动或定时任务、拖动悬浮点、从悬浮侧栏控制任务，以及在测试网格查看实际点击时间。
 
+从 v0.16.0 起，创建任务时填写名称或使用手机本地创建时间自动命名。添加点位后，可直接从悬浮侧栏保存并启动当前任务。 [正式版下载](https://github.com/th2006464/android-timed-tap-research/releases)
+
 ## 发布基线
 
 **v0.15.0** 是本项目的发布基线（2026-11-28）。以 `main` 上的附注标签 `v0.15.0` 固定源代码，GitHub Release 提供同一提交构建的正式签名 APK 及 SHA-256 文件。 [下载和发布说明](https://github.com/th2006464/android-timed-tap-research/releases/tag/v0.15.0)

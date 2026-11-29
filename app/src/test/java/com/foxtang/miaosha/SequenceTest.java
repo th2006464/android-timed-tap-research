@@ -29,6 +29,17 @@ public final class SequenceTest {
         TapTask manual = new TapTask(false, "", 100, "30");
         check(manual.firstPress(midnight) == midnight + 150);
         check(manual.stopAt(midnight) == midnight + 30_000);
+        long created = TaskTime.parse("2026-11-15 10:31:01.999");
+        check(TaskDraft.creationName(" ", created, name -> false).equals("20261115103101"));
+        check(TaskDraft.creationName("  测试网格  ", created, name -> false).equals("测试网格"));
+        check(TaskDraft.creationName("", created, "20261115103101"::equals)
+                .equals("20261115103101-2"));
+        rejects(() -> TaskDraft.creationName("测试网格", created, "测试网格"::equals));
+        TapTask draft = new TaskDraft("秒杀", true, "9:05", "200", "9:06").settings(100);
+        check(draft.target.equals("09:05:00") && draft.advance == 200 && draft.stop.equals("09:06:00"));
+        rejects(() -> new TaskDraft("秒杀", true, "9:05", "", "").settings(100));
+        check(new TaskDraft("秒杀", false, "", "", "30").settings(100).stopAt(midnight)
+                == midnight + 30_000);
         TapTask timed = new TapTask(true, "00:00:03", 100, "");
         check(timed.firstPress(midnight) == midnight + 2900);
         check(timed.firstPress(midnight + 60_000) == TaskTime.parse("2026-11-30 00:00:02.900"));

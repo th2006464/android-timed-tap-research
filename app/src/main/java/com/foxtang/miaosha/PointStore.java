@@ -14,6 +14,8 @@ final class PointStore {
     private static final String PRESET_PREFIX = "screenPreset:";
     private static final String STOP_PREFIX = "presetStop:";
     private static final String TASK_PREFIX = "taskSettings:";
+    private static final String DRAFT = "taskDraft";
+    private static final String SELECTED = "selectedTask";
     private final SharedPreferences prefs;
 
     PointStore(Context context) {
@@ -61,6 +63,36 @@ final class PointStore {
         return names;
     }
 
+    boolean hasPreset(String name) {
+        return prefs.contains(PRESET_PREFIX + name);
+    }
+
+    TaskDraft loadDraft() {
+        String data = prefs.getString(DRAFT, null);
+        if (data == null) return null;
+        try {
+            JSONArray fields = new JSONArray(data);
+            return new TaskDraft(fields.getString(0), fields.getBoolean(1), fields.getString(2),
+                    fields.getString(3), fields.getString(4));
+        } catch (JSONException invalidDraft) {
+            return null;
+        }
+    }
+
+    void saveDraft(TaskDraft draft) {
+        prefs.edit().putString(DRAFT, encodeDraft(draft)).apply();
+    }
+
+    void openDraft(TaskDraft draft, List<TapSequence.Point> points, String selected) {
+        prefs.edit().putString(DRAFT, encodeDraft(draft)).putString(SCREEN_POINTS, encodePoints(points))
+                .putString(SELECTED, selected).apply();
+    }
+
+    private String encodeDraft(TaskDraft draft) {
+        return new JSONArray().put(draft.name).put(draft.timed).put(draft.target)
+                .put(draft.advance).put(draft.stop).toString();
+    }
+
     void savePreset(String name, List<TapSequence.Point> points, TapTask task) {
         JSONArray settings = new JSONArray().put(task.timed).put(task.target)
                 .put(task.advance);
@@ -68,7 +100,7 @@ final class PointStore {
                 .putString(PRESET_PREFIX + name, encodePoints(points))
                 .putString(STOP_PREFIX + name, task.stop)
                 .putString(TASK_PREFIX + name, settings.toString())
-                .putString("selectedTask", name);
+                .putString(SELECTED, name);
         if (task.timed) edit.putInt("advance", task.advance);
         edit.apply();
     }
@@ -90,31 +122,37 @@ final class PointStore {
     void deleteTask(String name) {
         SharedPreferences.Editor edit = prefs.edit().remove(PRESET_PREFIX + name)
                 .remove(STOP_PREFIX + name).remove(TASK_PREFIX + name);
-        if (name.equals(selectedTask())) edit.remove("selectedTask");
+        if (name.equals(selectedTask())) edit.remove(SELECTED);
+        TaskDraft draft = loadDraft();
+        if (draft != null && name.equals(draft.name)) edit.remove(DRAFT);
         edit.apply();
     }
 
     String selectedTask() {
-        return prefs.getString("selectedTask", "");
-    }
-
-    void selectTask(String name) {
-        prefs.edit().putString("selectedTask", name).apply();
+        return prefs.getString(SELECTED, "");
     }
 
     List<TapSequence.Point> loadPreset(String name) {
         return loadPoints(PRESET_PREFIX + name);
     }
 
-    boolean hasSavedPoints(String name, List<TapSequence.Point> points) {
-        return encodePoints(points).equals(prefs.getString(PRESET_PREFIX + name, null));
+    boolean matchesPreset(String name, List<TapSequence.Point> points, TapTask task) {
+        if (!encodePoints(points).equals(prefs.getString(PRESET_PREFIX + name, null))) return false;
+        TapTask saved = loadTask(name);
+        return saved.timed == task.timed && saved.stop.equals(task.stop)
+                && (!task.timed || (saved.advance == task.advance && saved.target.equals(task.target)));
     }
 
-    void watchScreenPoints(SharedPreferences.OnSharedPreferenceChangeListener listener) {
+    static boolean savedTasksChanged(String key) {
+        return key != null && (key.equals(SELECTED) || key.startsWith(PRESET_PREFIX)
+                || key.startsWith(STOP_PREFIX) || key.startsWith(TASK_PREFIX));
+    }
+
+    void watchChanges(SharedPreferences.OnSharedPreferenceChangeListener listener) {
         prefs.registerOnSharedPreferenceChangeListener(listener);
     }
 
-    void unwatchScreenPoints(SharedPreferences.OnSharedPreferenceChangeListener listener) {
+    void unwatchChanges(SharedPreferences.OnSharedPreferenceChangeListener listener) {
         prefs.unregisterOnSharedPreferenceChangeListener(listener);
     }
 
