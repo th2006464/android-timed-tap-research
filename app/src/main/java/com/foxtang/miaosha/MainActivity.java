@@ -63,7 +63,7 @@ public final class MainActivity extends Activity {
     private String taskName = "";
     private LinearLayout taskList, currentTaskCard, taskEditor, timedSettings, stopShortcuts;
     private TextView taskModeLabel, stopLabel;
-    private LinearLayout screenOptions, pointPanel, saveBar;
+    private LinearLayout pointPanel, saveBar;
     private TextView saveState;
     private String draftTarget, draftAdvance, draftStop;
     private long lastBoundarySelection;
@@ -455,8 +455,6 @@ public final class MainActivity extends Activity {
         taskEditor.addView(text("切到目标 App，点侧栏 ▶ 保存并启动。", 13, MUTED));
         status = text("", 15, INK);
         currentTaskCard.addView(status);
-        addScreenOptions(page);
-
         pointPanel = card(page);
         heading(pointPanel, "点击点 · 按列表顺序执行");
         pointPanel.addView(text("次数填 0 时，该点持续点击，后续点位不会执行。", 13, MUTED));
@@ -496,23 +494,11 @@ public final class MainActivity extends Activity {
         floatingClock.setVisibility(visible ? View.VISIBLE : View.GONE);
     }
 
-    private void addScreenOptions(LinearLayout page) {
-        LinearLayout card = card(page);
-        screenOptions = card;
-        heading(card, "屏幕选点");
-        card.addView(button("创建悬浮点", false, v -> {
-            if (openPointTools()) toast("切到目标 App，再点侧栏 ＋ 添加点位");
-        }));
-        card.addView(text("选点时可拖动已有编号。完成选点后，切回目标 App 可直接在侧栏暂停、继续或停止。", 13, MUTED));
-    }
-
-    private boolean openPointTools() {
+    private void openPointTools() {
         try {
             service().showToolbar();
-            return true;
         } catch (RuntimeException error) {
             toast(error.getMessage() == null ? "无法显示悬浮点和侧栏" : error.getMessage());
-            return false;
         }
     }
 
@@ -652,7 +638,6 @@ public final class MainActivity extends Activity {
         refreshSavedTasks();
         int editorVisibility = taskMode < 0 ? View.GONE : View.VISIBLE;
         currentTaskCard.setVisibility(editorVisibility);
-        screenOptions.setVisibility(editorVisibility);
         pointPanel.setVisibility(editorVisibility);
         saveBar.setVisibility(editorVisibility);
         timedSettings.setVisibility(taskMode == 1 ? View.VISIBLE : View.GONE);
@@ -896,31 +881,63 @@ public final class MainActivity extends Activity {
         updateSaveBar();
         rows.removeAllViews();
         if (points.isEmpty()) {
-            rows.addView(text("使用悬浮工具添加第一个点", 14, MUTED));
+            rows.addView(text("显示悬浮工具后，点侧栏 ＋ 添加第一个点", 14, MUTED));
             return;
         }
         for (int i = 0; i < points.size(); i++) {
             final int index = i;
             TapSequence.Point p = points.get(i);
-            String position = p.x + ", " + p.y + " px";
-            rows.addView(text((i + 1) + ".  " + position + "  ·  " + (p.count == 0 ? "持续点击" : p.count + " 次") + "  ·  " + p.interval + " ms",
-                    15, INK));
+            String pointLabel = "第 " + (i + 1) + " 个点击点";
+            LinearLayout.LayoutParams summaryParams = new LinearLayout.LayoutParams(-1, -2);
+            summaryParams.topMargin = dp(i == 0 ? 8 : 12);
+            rows.addView(pointSummary(i + 1, pointLabel, p), summaryParams);
             LinearLayout actions = new LinearLayout(this);
-            addEqual(actions, button("设置", false, v -> editPoint(index)));
+            Button edit = button("设置", false, v -> editPoint(index));
+            edit.setContentDescription("设置" + pointLabel);
+            addEqual(actions, edit);
             Button up = button("上移", false, v -> {
                 if (screenPlanLocked()) return;
                 Collections.swap(points, index - 1, index);
                 savePoints();
             });
+            up.setContentDescription("上移" + pointLabel);
             up.setEnabled(i > 0);
             addEqual(actions, up);
-            addEqual(actions, button("移除", false, v -> {
+            Button remove = button("移除", false, v -> {
                 if (screenPlanLocked()) return;
                 points.remove(index);
                 savePoints();
-            }));
+            });
+            remove.setContentDescription("移除" + pointLabel);
+            addEqual(actions, remove);
             rows.addView(actions);
         }
+    }
+
+    private LinearLayout pointSummary(int number, String pointLabel, TapSequence.Point point) {
+        LinearLayout summary = new LinearLayout(this);
+        summary.setGravity(Gravity.CENTER_VERTICAL);
+        TextView badge = text(String.valueOf(number), 17, WHITE);
+        badge.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        badge.setContentDescription(pointLabel);
+        badge.setGravity(Gravity.CENTER);
+        badge.setMinWidth(dp(34));
+        badge.setMinHeight(dp(34));
+        badge.setPadding(dp(8), 0, dp(8), 0);
+        GradientDrawable background = new GradientDrawable();
+        background.setColor(BLUE);
+        background.setCornerRadius(dp(17));
+        badge.setBackground(background);
+        LinearLayout.LayoutParams badgeParams = new LinearLayout.LayoutParams(-2, -2);
+        badgeParams.rightMargin = dp(12);
+        summary.addView(badge, badgeParams);
+
+        LinearLayout details = column();
+        details.addView(text("坐标 " + point.x + ", " + point.y + " px", 15, INK));
+        String count = point.count == 0 ? "持续点击" : "点击 " + point.count + " 次";
+        details.addView(text(count + " · 间隔 " + point.interval + " ms", 13, MUTED));
+        summary.addView(details, new LinearLayout.LayoutParams(0, -2, 1));
+        return summary;
     }
 
     private void savePoints() {
