@@ -84,6 +84,15 @@ final class TaskTime {
         return time.getTimeInMillis();
     }
 
+    static long advanceBoundary(long now, long previousSelection, int minutes) {
+        long next = nextBoundary(Math.max(now, previousSelection), minutes);
+        // The task stores a time of day and runs at its next occurrence.
+        if (occurrence(format(next, "HH:mm:ss"), now) != next) {
+            throw new IllegalArgumentException("已到快捷时间可选范围，请调整目标时间");
+        }
+        return next;
+    }
+
     static String plannedClock(long first, long now) {
         String time = format(first, "HH:mm:ss.SSS");
         if (format(first, "yyyy-MM-dd").equals(format(now, "yyyy-MM-dd"))) return time;

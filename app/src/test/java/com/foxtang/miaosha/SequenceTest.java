@@ -16,7 +16,9 @@ public final class SequenceTest {
         check(TaskTime.secondsRemaining(8_000) == 8);
         check(TaskTime.secondsRemaining(0) == 0);
         check(TapSequence.firstPress(36_000_000, 100) == 35_999_900);
-        rejects(() -> TapSequence.firstPress(36_000_000, 150));
+        check(TapSequence.firstPress(36_000_000, 50) == 35_999_950);
+        check(TapSequence.firstPress(36_000_000, 150) == 35_999_850);
+        rejects(() -> TapSequence.firstPress(36_000_000, 125));
         rejects(() -> TapSequence.firstPress(36_000_000, -100));
         long midnight = TaskTime.parse("2026-11-29 00:00:00");
         check(TapSequence.firstPress(midnight, 100) == TaskTime.parse("2026-11-28 23:59:59.900"));
@@ -29,6 +31,23 @@ public final class SequenceTest {
         check(TaskTime.nextBoundary(TaskTime.parse("2026-11-28 23:59:59.999"), 60) == midnight);
         check(TaskTime.nextBoundary(TaskTime.parse("2026-11-29 00:00:00"), 60)
                 == TaskTime.parse("2026-11-29 01:00:00"));
+        long now = TaskTime.parse("2026-11-28 11:30:00");
+        long selection = TaskTime.advanceBoundary(now, 0, 1);
+        check(selection == TaskTime.parse("2026-11-28 11:31:00"));
+        selection = TaskTime.advanceBoundary(now, selection, 1);
+        check(selection == TaskTime.parse("2026-11-28 11:32:00"));
+        selection = TaskTime.advanceBoundary(now, selection, 30);
+        check(selection == TaskTime.parse("2026-11-28 12:00:00"));
+        selection = TaskTime.advanceBoundary(now, selection, 30);
+        check(selection == TaskTime.parse("2026-11-28 12:30:00"));
+        selection = TaskTime.advanceBoundary(now, selection, 60);
+        check(selection == TaskTime.parse("2026-11-28 13:00:00"));
+        check(TaskTime.advanceBoundary(now, selection, 60) == TaskTime.parse("2026-11-28 14:00:00"));
+        check(TaskTime.advanceBoundary(midnight - 200, midnight, 1) == midnight + 60_000);
+        check(TaskTime.advanceBoundary(midnight + 60_000, midnight, 1) == midnight + 120_000);
+        long tomorrow = TaskTime.parse("2026-11-29 11:30:00");
+        check(TaskTime.advanceBoundary(now + 10_000, tomorrow - 60_000, 1) == tomorrow);
+        rejects(() -> TaskTime.advanceBoundary(now + 10_000, tomorrow, 1));
         TapTask manual = new TapTask(false, "", 100, "30");
         check(manual.firstPress(midnight) == midnight + 150);
         check(manual.stopAt(midnight) == midnight + 30_000);

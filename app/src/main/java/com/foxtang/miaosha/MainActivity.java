@@ -66,6 +66,7 @@ public final class MainActivity extends Activity {
     private LinearLayout screenOptions, pointPanel, saveBar;
     private TextView saveState;
     private String draftTarget, draftAdvance, draftStop;
+    private long lastBoundarySelection;
     private int testScroll, screenScroll;
     private int hitCount;
     private TextView clock, status, serviceHint, preview, log;
@@ -142,6 +143,7 @@ public final class MainActivity extends Activity {
             page = state.getBoolean("settings") ? Page.SETTINGS : workPage;
             testScroll = state.getInt("testScroll");
             screenScroll = state.getInt("screenScroll");
+            lastBoundarySelection = state.getLong("lastBoundarySelection");
         }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().setStatusBarColor(PAPER);
@@ -157,6 +159,7 @@ public final class MainActivity extends Activity {
         state.putBoolean("settings", page == Page.SETTINGS);
         state.putInt("testScroll", testScroll);
         state.putInt("screenScroll", screenScroll);
+        state.putLong("lastBoundarySelection", lastBoundarySelection);
         super.onSaveInstanceState(state);
     }
 
@@ -405,7 +408,7 @@ public final class MainActivity extends Activity {
         timedSettings.addView(target);
         LinearLayout leadRow = new LinearLayout(this);
         leadRow.setGravity(Gravity.CENTER_VERTICAL);
-        leadRow.addView(text("提前量（ms，步进 100）", 14, MUTED),
+        leadRow.addView(text("提前量（ms，步进 50）", 14, MUTED),
                 new LinearLayout.LayoutParams(0, -2, 1));
         advance = input(true, draftAdvance);
         advance.setContentDescription("提前量，单位毫秒");
@@ -413,8 +416,10 @@ public final class MainActivity extends Activity {
         timedSettings.addView(leadRow);
 
         LinearLayout adjust = new LinearLayout(this);
-        addEqual(adjust, button("−100 ms", false, v -> adjustAdvance(-100)));
-        addEqual(adjust, button("+100 ms", false, v -> adjustAdvance(100)));
+        addEqual(adjust, taskAction("−100 ms", false, v -> adjustAdvance(-100)));
+        addEqual(adjust, taskAction("−50 ms", false, v -> adjustAdvance(-TapSequence.ADVANCE_STEP_MS)));
+        addEqual(adjust, taskAction("+50 ms", false, v -> adjustAdvance(TapSequence.ADVANCE_STEP_MS)));
+        addEqual(adjust, taskAction("+100 ms", false, v -> adjustAdvance(100)));
         timedSettings.addView(adjust);
         LinearLayout boundaries = new LinearLayout(this);
         addEqual(boundaries, button("下一分钟", false, v -> selectBoundary(1)));
@@ -689,6 +694,7 @@ public final class MainActivity extends Activity {
 
     private void openTaskEditor(TaskDraft draft, List<TapSequence.Point> newPoints, String selected) {
         taskMode = -1;
+        lastBoundarySelection = 0;
         target.setText(draft.target);
         advance.setText(draft.advance);
         stopTime.setText(draft.stop);
@@ -844,12 +850,18 @@ public final class MainActivity extends Activity {
         } catch (IllegalArgumentException e) {
             old = 0;
         }
-        advance.setText(String.valueOf(Math.max(0L, Math.min(60_000L, (long) old + delta))));
+        advance.setText(String.valueOf(Math.max(0L, Math.min(TapSequence.MAX_ADVANCE_MS, (long) old + delta))));
     }
 
     private void selectBoundary(int minutes) {
-        long next = TaskTime.nextBoundary(System.currentTimeMillis(), minutes);
-        target.setText(TaskTime.format(next, "HH:mm:ss"));
+        long previous = lastBoundarySelection;
+        if (previous != 0 && !value(target).equals(TaskTime.format(previous, "HH:mm:ss"))) previous = 0;
+        try {
+            lastBoundarySelection = TaskTime.advanceBoundary(System.currentTimeMillis(), previous, minutes);
+            target.setText(TaskTime.format(lastBoundarySelection, "HH:mm:ss"));
+        } catch (IllegalArgumentException invalidTime) {
+            toast(invalidTime.getMessage());
+        }
     }
 
     private String quickTime() {

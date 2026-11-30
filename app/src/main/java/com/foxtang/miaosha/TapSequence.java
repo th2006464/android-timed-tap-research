@@ -9,6 +9,8 @@ final class TapSequence {
     static final int MAX_POINTS = 30;
     static final int MAX_COUNT = 100;
     static final int MAX_INTERVAL = 60_000;
+    static final int ADVANCE_STEP_MS = 50;
+    static final int MAX_ADVANCE_MS = 60_000;
 
     static final class Point {
         final int x, y, width, height, interval, count;
@@ -83,8 +85,8 @@ final class TapSequence {
     }
 
     static long firstPress(long target, int advance) {
-        if (advance < 0 || advance > 60_000 || advance % 100 != 0) {
-            throw new IllegalArgumentException("提前量须为 0–60000 ms，按 100 ms 递增");
+        if (advance < 0 || advance > MAX_ADVANCE_MS || advance % ADVANCE_STEP_MS != 0) {
+            throw new IllegalArgumentException("提前量须为 0–60000 ms，按 50 ms 递增");
         }
         return target - advance;
     }
