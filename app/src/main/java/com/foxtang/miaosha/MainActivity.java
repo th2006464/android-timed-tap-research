@@ -534,8 +534,9 @@ public final class MainActivity extends Activity {
                         nameInput.setError(invalidName.getMessage());
                         return;
                     }
-                    beginNewTask(name, modes.getCheckedRadioButtonId() == timed.getId());
+                    boolean timedStart = modes.getCheckedRadioButtonId() == timed.getId();
                     dialog.dismiss();
+                    beginNewTask(name, timedStart);
                 }));
         dialog.show();
     }
@@ -674,7 +675,6 @@ public final class MainActivity extends Activity {
         openTaskEditor(new TaskDraft(name, config.timed,
                 config.target.isEmpty() ? quickTime() : config.target,
                 String.valueOf(config.advance), config.stop), store.loadPreset(name), name);
-        openPointTools();
     }
 
     private void openTaskEditor(TaskDraft draft, List<TapSequence.Point> newPoints, String selected) {
@@ -690,6 +690,7 @@ public final class MainActivity extends Activity {
         if (TapService.connected != null) TapService.connected.refreshTaskOverlays();
         refreshPoints();
         refreshTaskPanel();
+        openPointTools();
         ScrollView editorScroll = scroll;
         View editor = currentTaskCard;
         editorScroll.post(() -> {
