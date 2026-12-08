@@ -411,7 +411,7 @@ public final class MainActivity extends Activity {
         timedSettings.addView(target);
         LinearLayout leadRow = new LinearLayout(this);
         leadRow.setGravity(Gravity.CENTER_VERTICAL);
-        leadRow.addView(text("提前量（ms，步进 50）", 14, MUTED),
+        leadRow.addView(text("提前量（ms）", 14, MUTED),
                 new LinearLayout.LayoutParams(0, -2, 1));
         advance = input(true, draftAdvance);
         advance.setContentDescription("提前量，单位毫秒");
@@ -443,7 +443,11 @@ public final class MainActivity extends Activity {
                 if (taskMode >= 0) store.saveDraft(draftFromFields());
                 updateSaveBar();
             }
-            @Override public void afterTextChanged(android.text.Editable e) {}
+            @Override public void afterTextChanged(android.text.Editable e) {
+                if (e == advance.getText() && autoAdvance.isEnabled()) {
+                    advanceProbeStatus.setVisibility(View.GONE);
+                }
+            }
         };
         stopLabel = text("", 14, MUTED);
         taskEditor.addView(stopLabel);
@@ -868,13 +872,13 @@ public final class MainActivity extends Activity {
                     advanceProbeStatus.setVisibility(View.GONE);
                     return;
                 }
-                if (delay < 0) {
+                if (delay < 0 || delay > TapSequence.MAX_ADVANCE_MS) {
                     advanceProbeStatus.setText("延迟测量失败，已保留当前提前量");
                     return;
                 }
-                int matched = AdvanceProbe.matchAdvance(delay);
-                advance.setText(String.valueOf(matched));
-                advanceProbeStatus.setText("网络延迟 " + delay + " ms · 已填入 " + matched + " ms");
+                advance.setText(String.valueOf(delay));
+                advanceProbeStatus.setText("网络延迟 " + delay + " ms · 已填入提前量");
+                advanceProbeStatus.setVisibility(View.VISIBLE);
             });
         }, "advance-probe").start();
     }

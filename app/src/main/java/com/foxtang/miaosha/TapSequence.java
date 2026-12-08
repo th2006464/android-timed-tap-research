@@ -85,8 +85,8 @@ final class TapSequence {
     }
 
     static long firstPress(long target, int advance) {
-        if (advance < 0 || advance > MAX_ADVANCE_MS || advance % ADVANCE_STEP_MS != 0) {
-            throw new IllegalArgumentException("提前量须为 0–60000 ms，按 50 ms 递增");
+        if (advance < 0 || advance > MAX_ADVANCE_MS) {
+            throw new IllegalArgumentException("提前量须为 0–60000 ms");
         }
         return target - advance;
     }

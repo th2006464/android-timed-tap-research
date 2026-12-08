@@ -9,9 +9,6 @@ public final class SequenceTest {
         check(AdvanceProbe.medianMillis(950, 76, 72) == 76);
         check(AdvanceProbe.medianMillis(-1, 80, 70) == 75);
         check(AdvanceProbe.medianMillis(-1, -1, 90) == -1);
-        check(AdvanceProbe.matchAdvance(24) == 0);
-        check(AdvanceProbe.matchAdvance(25) == 50);
-        check(AdvanceProbe.matchAdvance(75) == 100);
         check(TaskTime.clockText(TaskTime.parse("2026-11-28 18:10:00.999")).equals("18:10:00.9"));
         check(TaskTime.clockText(TaskTime.parse("2026-11-28 18:10:01")).equals("18:10:01.0"));
         check(TaskTime.countdown(1).equals("00:01"));
@@ -24,7 +21,8 @@ public final class SequenceTest {
         check(TapSequence.firstPress(36_000_000, 100) == 35_999_900);
         check(TapSequence.firstPress(36_000_000, 50) == 35_999_950);
         check(TapSequence.firstPress(36_000_000, 150) == 35_999_850);
-        rejects(() -> TapSequence.firstPress(36_000_000, 125));
+        check(TapSequence.firstPress(36_000_000, 82) == 35_999_918);
+        rejects(() -> TapSequence.firstPress(36_000_000, 60_001));
         rejects(() -> TapSequence.firstPress(36_000_000, -100));
         long midnight = TaskTime.parse("2026-11-29 00:00:00");
         check(TapSequence.firstPress(midnight, 100) == TaskTime.parse("2026-11-28 23:59:59.900"));
@@ -63,8 +61,10 @@ public final class SequenceTest {
         check(TaskDraft.creationName("", created, "20261115103101"::equals)
                 .equals("20261115103101-2"));
         rejects(() -> TaskDraft.creationName("测试网格", created, "测试网格"::equals));
-        TapTask draft = new TaskDraft("秒杀", true, "9:05", "200", "9:06").settings(100);
-        check(draft.target.equals("09:05:00") && draft.advance == 200 && draft.stop.equals("09:06:00"));
+        long measured = AdvanceProbe.medianMillis(78, 82, 88);
+        TapTask draft = new TaskDraft("秒杀", true, "9:05", String.valueOf(measured), "9:06").settings(100);
+        check(draft.target.equals("09:05:00") && draft.advance == 82 && draft.stop.equals("09:06:00"));
+        check(draft.firstPress(midnight) == TaskTime.parse("2026-11-29 09:04:59.918"));
         rejects(() -> new TaskDraft("秒杀", true, "9:05", "", "").settings(100));
         check(new TaskDraft("秒杀", false, "", "", "30").settings(100).stopAt(midnight)
                 == midnight + 30_000);

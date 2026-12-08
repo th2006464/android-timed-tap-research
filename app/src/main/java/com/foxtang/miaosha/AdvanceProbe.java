@@ -38,10 +38,4 @@ final class AdvanceProbe {
         if (samples[0] < 0) return (samples[1] + samples[2] + 1) / 2;
         return samples[1];
     }
-
-    static int matchAdvance(long millis) {
-        int step = TapSequence.ADVANCE_STEP_MS;
-        long bounded = Math.min(millis, TapSequence.MAX_ADVANCE_MS);
-        return (int) ((bounded + step / 2) / step * step);
-    }
 }
