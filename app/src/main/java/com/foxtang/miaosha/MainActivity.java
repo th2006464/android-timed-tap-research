@@ -71,6 +71,9 @@ public final class MainActivity extends Activity {
     private int hitCount;
     private TextView clock, status, serviceHint, preview, log;
     private EditText target, advance, stopTime;
+    private Button autoAdvance;
+    private TextView advanceProbeStatus;
+    private long taskEditorRevision;
     private Button accessibilitySettings;
     private Button overlayToggle;
     private Button adbEnable;
@@ -421,6 +424,11 @@ public final class MainActivity extends Activity {
         addEqual(adjust, taskAction("+50 ms", false, v -> adjustAdvance(TapSequence.ADVANCE_STEP_MS)));
         addEqual(adjust, taskAction("+100 ms", false, v -> adjustAdvance(100)));
         timedSettings.addView(adjust);
+        autoAdvance = button("自动匹配提前量", false, v -> matchAdvance());
+        timedSettings.addView(autoAdvance);
+        advanceProbeStatus = text("", 14, MUTED);
+        advanceProbeStatus.setVisibility(View.GONE);
+        timedSettings.addView(advanceProbeStatus);
         LinearLayout boundaries = new LinearLayout(this);
         addEqual(boundaries, button("下一分钟", false, v -> selectBoundary(1)));
         addEqual(boundaries, button("下半小时", false, v -> selectBoundary(30)));
@@ -678,6 +686,9 @@ public final class MainActivity extends Activity {
     }
 
     private void openTaskEditor(TaskDraft draft, List<TapSequence.Point> newPoints, String selected) {
+        taskEditorRevision++;
+        autoAdvance.setEnabled(true);
+        advanceProbeStatus.setVisibility(View.GONE);
         taskMode = -1;
         lastBoundarySelection = 0;
         target.setText(draft.target);
@@ -837,6 +848,35 @@ public final class MainActivity extends Activity {
             old = 0;
         }
         advance.setText(String.valueOf(Math.max(0L, Math.min(TapSequence.MAX_ADVANCE_MS, (long) old + delta))));
+    }
+
+    private void matchAdvance() {
+        if (screenPlanLocked()) return;
+        Button button = autoAdvance;
+        long revision = taskEditorRevision;
+        String original = value(advance);
+        button.setEnabled(false);
+        advanceProbeStatus.setText("正在测量网络延迟…");
+        advanceProbeStatus.setVisibility(View.VISIBLE);
+        new Thread(() -> {
+            long delay = AdvanceProbe.measureMillis();
+            ui.post(() -> {
+                if (isDestroyed() || page != Page.SCREEN || button != autoAdvance
+                        || revision != taskEditorRevision) return;
+                button.setEnabled(true);
+                if (taskMode != 1 || !value(advance).equals(original) || screenPlanLocked()) {
+                    advanceProbeStatus.setVisibility(View.GONE);
+                    return;
+                }
+                if (delay < 0) {
+                    advanceProbeStatus.setText("延迟测量失败，已保留当前提前量");
+                    return;
+                }
+                int matched = AdvanceProbe.matchAdvance(delay);
+                advance.setText(String.valueOf(matched));
+                advanceProbeStatus.setText("网络延迟 " + delay + " ms · 已填入 " + matched + " ms");
+            });
+        }, "advance-probe").start();
     }
 
     private void selectBoundary(int minutes) {

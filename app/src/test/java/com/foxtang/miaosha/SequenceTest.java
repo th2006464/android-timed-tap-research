@@ -6,6 +6,12 @@ import java.util.List;
 
 public final class SequenceTest {
     public static void main(String[] args) {
+        check(AdvanceProbe.medianMillis(950, 76, 72) == 76);
+        check(AdvanceProbe.medianMillis(-1, 80, 70) == 75);
+        check(AdvanceProbe.medianMillis(-1, -1, 90) == -1);
+        check(AdvanceProbe.matchAdvance(24) == 0);
+        check(AdvanceProbe.matchAdvance(25) == 50);
+        check(AdvanceProbe.matchAdvance(75) == 100);
         check(TaskTime.clockText(TaskTime.parse("2026-11-28 18:10:00.999")).equals("18:10:00.9"));
         check(TaskTime.clockText(TaskTime.parse("2026-11-28 18:10:01")).equals("18:10:01.0"));
         check(TaskTime.countdown(1).equals("00:01"));
